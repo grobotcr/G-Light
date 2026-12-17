@@ -1,5 +1,5 @@
 const http=require('http'),udp=require('dgram').createSocket('udp4'),fs=require('fs'),crypto=require('crypto'),key=crypto.randomUUID(),port=17861
-let prev=-1
+
 function packet(u,levels){
 if(!Number.isInteger(u)||u<0||u>32767||levels.length!==512||!levels.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error()
 let b=Buffer.alloc(530);b.write('Art-Net');b.writeUInt16LE(0x5000,8);b[11]=14;b.writeUInt16LE(u,14);b.writeUInt16BE(512,16);b.set(levels,18);return b}

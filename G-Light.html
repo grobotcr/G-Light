@@ -3,8 +3,8 @@
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#eaecef;font:13px "Segoe UI",system-ui;--line:#36393f;--lime:#c8f577}button,select,input{font:inherit;color:inherit;background:#303238;border:1px solid #44464e;border-radius:5px;padding:8px;max-width:100%}button,select{cursor:pointer}button:hover,button.on{background:#41464b;border-color:#a1ada8}button.on,.accent{color:var(--lime)}header,footer,.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}header,footer{background:#222429;padding:10px 14px;border-bottom:1px solid var(--line)}header b{letter-spacing:2px;margin-right:16px;font-size:16px}b i{color:var(--lime);font-size:21px}small,.cap{font:11px monospace;color:#bbc2cc;letter-spacing:1px;text-transform:uppercase}.cap{padding:12px;border-bottom:1px solid var(--line);background:#24262c}main{display:grid;grid-template-columns:216px 1fr 244px;min-height:480px}aside,section{background:#1b1d21;border:1px solid var(--line);min-width:0}.pad{padding:13px}#rig{width:100%;display:block;background:#0d0f13;touch-action:none}#list{max-height:390px;overflow:auto}#list button{display:flex;width:100%;border:0;border-radius:0;background:none;align-items:center;gap:8px;text-align:left;padding:9px;border-bottom:1px solid #2a2d31}#list button.on{background:#334036}em{width:10px;height:10px;border-radius:50%;display:inline-block}#wheel{width:158px;aspect-ratio:1;border-radius:50%;background:radial-gradient(white,transparent 70%),conic-gradient(red,#ff0,lime,cyan,blue,magenta,red);margin:16px auto;touch-action:none;cursor:crosshair}input[type=range]{accent-color:#c8f577;padding:0;width:100%}#color{height:34px;padding:2px;width:55px}#deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:7px;padding:12px}#deck button{position:relative;text-align:left;min-height:74px;border:1px solid #454950;background:linear-gradient(135deg,var(--shade),#27292f 95%);border-top:3px solid var(--c);font-weight:600}#deck button.on{outline:2px solid var(--lime)}#deck small{display:block;color:#fff9;margin-bottom:9px}footer{position:sticky;bottom:0;z-index:3}#master{width:140px}#stop{background:#963845}dialog{width:min(490px,94vw);background:#202227;border:1px solid #51555b;color:white;border-radius:10px;padding:22px}dialog::backdrop{background:#08090bcc}dialog input,dialog select{width:100%;margin:5px 0 13px}dialog button{margin:4px}h2{margin:0 0 17px;font-size:18px}p{line-height:1.55;color:#bcc0c9}#info{margin-left:auto}#panel{max-height:200px;overflow:auto}.primary{background:var(--lime);color:#18210d;font-weight:700}#status{color:#ffcf83}#status.on{color:#ff785f}#bo.on{background:orange;color:black}#song{flex:1}#center{background:#101114;display:flex;flex-direction:column;justify-content:space-between}.tools{padding:10px}#log{color:#c8f577;overflow-wrap:anywhere}
 @media(max-width:900px){main{grid-template-columns:1fr 200px}aside:first-child{grid-column:1/-1;order:3}#list{max-height:135px;display:grid;grid-template-columns:repeat(3,1fr)}}@media(max-width:600px){main{display:block}#wheel{width:106px;float:left;margin:0 22px 0 0}#deck{grid-template-columns:repeat(3,1fr)}header b{width:100%}#list{grid-template-columns:repeat(2,1fr)}footer{padding:7px}#master{width:90px}}
 </style>
-<header><b><i>◢</i> G-LIGHT</b><button id=new>Nuevo</button><button id=open>Abrir</button><input hidden type=file id=file accept=".json"><button id=save>Guardar</button><button id=patch>Patch +</button><button id=wizard class=primary>✦ Crear escenas</button><button id=midi>MIDI</button><button id=art>Art-Net</button><small id=info>STUDIO 0.3</small></header>
-<main><aside><div class=cap>Universos / Luminarias</div><div class="tools row"><button id=all>Todas</button><button id=none>Ninguna</button></div><div id=list></div><div class=pad><button id=remove>Retirar selección</button></div></aside>
+<header><b><i>◢</i> G-LIGHT</b><button id=new>Nuevo</button><button id=open>Abrir</button><input hidden type=file id=file accept=".json"><button id=save>Guardar</button><button id=patch>Patch +</button><button id=wizard class=primary>✦ Crear escenas</button><button id=midi>MIDI</button><button id=qlc>QLC+</button><button id=qxf>Perfil QXF</button><input id=profile type=file accept=".qxf" hidden><button id=art>Art-Net</button><small id=info>STUDIO 0.4</small></header>
+<section id=remote hidden><div class="row tools"><b>QLC+ · Consola virtual</b><small id=remoteState></small><button id=remoteArm>Habilitar control</button><button id=unlink>Desconectar</button></div><div id=remoteButtons class="row tools"></div></section><main><aside><div class=cap>Universos / Luminarias</div><div class="tools row"><button id=all>Todas</button><button id=none>Ninguna</button></div><div id=list></div><div class=pad><button id=remove>Retirar selección</button></div></aside>
 <section id=center><div class="row tools"><b id=title>Escenario</b><small id=song></small><button id=tap>Tap</button><input type=number id=bpm value=105 min=30 max=300 style="width:65px"> BPM</div><canvas id=rig width=1100 height=620></canvas><div class="row tools"><small>Planta</small> Arrastrá para ubicar · Tocá para seleccionar <span id=log></span></div></section>
 <aside><div class=cap>Inspector / <span id=count></span></div><div class=pad><div id=wheel></div><div class=row><input type=color id=color value="#37b7ff"><b id=hex>#37B7FF</b></div><p>Intensidad <span id=iv></span></p><input type=range id=dim max=255 value=190><div id=panel></div><br><button id=record>＋ Capturar escena</button></div></aside></main>
 <section><div class="cap row">Directo · Escenas <span style="flex:1"></span><button id=learn>Aprender MIDI</button><button id=routes>Mapa MIDI</button><button id=del>Eliminar activa</button></div><div id=deck></div></section>
@@ -45,23 +45,135 @@ $('del').onclick=()=>{if(active&&confirm('¿Eliminar esta escena?')){let i=cues.
 function tempo(){let n=performance.now(),dt=n-lastTap;if(dt>=200&&dt<=2000)$('bpm').value=Math.round(60000/dt);lastTap=n}
 $('tap').onclick=tempo;$('bo').onclick=()=>{$('bo').classList.toggle('on',black=!black)}
 $('stop').onclick=()=>{manual();base=rig.map(f=>f.ch.map(()=>0))}
-const held=new Set();function midi([s,k,v]){if(s===248){clock.push(performance.now());if(clock.length>24){let bpm=Math.round(60000/(clock[24]-clock.shift()));if(bpm>=30&&bpm<=300)$('bpm').value=bpm}return}
+const held=new Set();function midi([s,k,v],source=""){if(s===248){if(source&&source!==clockPort)return;clock.push(performance.now());if(clock.length>24){let bpm=Math.round(60000/(clock[24]-clock.shift()));if(bpm>=30&&bpm<=300)$('bpm').value=bpm}return}
 let type=s>>4;if(![9,11,12].includes(type))return;let id=({9:'N',11:'CC',12:'PC'})[type]+((s&15)+1)+'/'+k
 $('signal').textContent=id+' '+(v??'');if(type===9&&!v)return
-if(type===11){if(v<64)held.delete(id);else if(bindings[id]!=='master'&&learn===false){if(held.has(id))return;held.add(id)}}if(learn!==false){if(learn==='master'&&type!==11)return;if(type===11&&learn!=='master'&&v>=64)held.add(id);bindings[id]=learn;learn=false;$('log').textContent='Asignado '+id;deck();return}
-let a=bindings[id];if(a==='master')$('master').value=Math.round(v*100/127);else if(type!==11||v>=64){if(typeof a==='number')go(a);else if(['bo','stop','tap'].includes(a))$(a).click()}}
-$('midi').onclick=async()=>{try{let access=await navigator.requestMIDIAccess();modal('Entrada MIDI','Puerto<select id=ports></select><p>Note On, CC, Program Change y reloj MIDI. Cada canal mantiene asignaciones independientes.</p><button id=use>Activar entrada</button>');let ins=[...access.inputs.values()];for(let p of ins)$('ports').add(new Option(p.name,p.id));$('ports').add(new Option('Desconectar',''));$('use').onclick=()=>{held.clear();if(input)input.onmidimessage=null;input=access.inputs.get($('ports').value);if(input)input.onmidimessage=e=>midi(e.data);$('midi').textContent=input?.name||'MIDI';$('box').close()}}catch(e){alert('Usá Chrome o Edge en localhost y permití el acceso MIDI. '+e.message)}}
-$('learn').onclick=()=>{modal('Aprender MIDI','Destino<select id=target></select><p>Master requiere CC. Una asignación nueva reemplaza la anterior para ese mensaje.</p><button id=arm>Esperar mensaje</button><button id=cancel>Cancelar aprendizaje</button><button id=clear>Borrar mapa</button>');[...cues.map((q,i)=>[q.name,i]),['Master','master'],['Blackout','bo'],['STOP','stop'],['Tap','tap']].forEach(([n,v])=>$('target').add(new Option(n,v)));$('arm').onclick=()=>{let t=$('target').value;learn=isNaN(+t)?t:+t;$('log').textContent='Esperando MIDI…';$('box').close()};$('cancel').onclick=()=>{learn=false;$('log').textContent='';$('box').close()};$('clear').onclick=()=>{if(confirm('¿Borrar asignaciones?')){bindings={};deck();$('box').close()}}}
-$('routes').onclick=()=>{modal('Mapa MIDI','<p>Canal y mensaje → destino. Tocá una asignación para quitarla.</p><div id="routesList"></div>');for(const [k,v] of Object.entries(bindings))button('routesList',k+' → '+(cues[v]?.name||v)+'  ×',()=>{delete bindings[k];held.delete(k);$('routes').click()});if(!Object.keys(bindings).length)$('routesList').textContent='Sin asignaciones'}
+let holdKey=source?source+'|'+id:id;if(type===11){if(v<64)held.delete(holdKey);else if(bindings[id]!=='master'&&learn===false){if(held.has(holdKey))return;held.add(holdKey)}}if(learn!==false){if(learn==='master'&&type!==11)return;if(type===11&&learn!=='master'&&v>=64)held.add(holdKey);bindings[id]=learn;learn=false;$('log').textContent='Asignado '+id;deck();return}
+let a=bindings[id];if(a==='master')$('master').value=Math.round(v*100/127);else if(type!==11||v>=64){if(typeof a==='number')go(a);else if(typeof a==='string'&&a.startsWith('qlc:'))remoteTrigger(a);else if(['bo','stop','tap'].includes(a))$(a).click()}}
+let clockPort='',selectedPorts=new Set(),midiAccess
+$('midi').onclick=async()=>{
+ try{
+  midiAccess=await navigator.requestMIDIAccess()
+  modal('Entradas MIDI','<p>Seleccioná uno o varios puertos. Comparten el mismo mapa. Usá canales diferentes para separar controladores.</p><select multiple size=5 id=ports></select>Fuente de reloj<select id=syncPort></select><button id=use>Aplicar</button>')
+  $('syncPort').add(new Option('Tempo manual',''))
+  for(let p of midiAccess.inputs.values()){
+   $('ports').add(new Option(p.name,p.id,false,selectedPorts.has(p.id)))
+   $('syncPort').add(new Option(p.name,p.id,false,clockPort===p.id))
+  }
+  function bind(){
+   let count=0
+   for(let p of midiAccess.inputs.values()){
+    const enabled=selectedPorts.has(p.id)&&p.state==='connected'
+    if(enabled)count++
+    p.onmidimessage=enabled?e=>midi(e.data,p.id):null
+   }
+   $('midi').textContent='MIDI · '+count
+  }
+  $('use').onclick=()=>{
+   let ids=new Set([...$('ports').selectedOptions].map(o=>o.value))
+   if($('syncPort').value&&!ids.has($('syncPort').value))return alert('Seleccioná también el puerto de reloj en la lista de entradas.')
+   selectedPorts=ids;clockPort=$('syncPort').value;clock=[];held.clear()
+   bind();midiAccess.onstatechange=e=>{if(e.port.state==='disconnected')held.clear();bind()};$('box').close()
+  }
+ }catch(e){alert('Usá Edge o Chrome desde Iniciar.cmd y permití MIDI. '+e.message)}
+}
+let control=false,remoteWidgets=new Map(),socket,poll,pending=false
+function remoteTrigger(key){
+ const w=remoteWidgets.get(key)
+ if(!control||!w||socket?.readyState!==1||w.disabled||w.actionType===1)return
+ const on=[2,255].includes(w.state)
+ socket.send(w.id+'|'+(on&&[0,2].includes(w.actionType)?0:255))
+}
+function arm(value){
+ control=value
+ $('remoteArm').textContent=value?'Deshabilitar control':'Habilitar control'
+ $('remoteState').textContent=value?'Control activo · STOP local no detiene QLC+':'Solo lectura'
+ for(const b of $('remoteButtons').children)b.disabled=!value||remoteWidgets.get(b.dataset.key).disabled
+}
+function disconnect(){
+ clearInterval(poll);arm(false);socket?.close();socket=null;remoteWidgets.clear()
+ $('remoteButtons').replaceChildren();$('remote').hidden=true;$('qlc').textContent='QLC+'
+}
+async function refresh(ws){
+ if(pending||ws!==socket)return
+ pending=true
+ try{
+  const data=await (await fetch('/qlc',{headers:{'x-gl':key}})).json()
+  if(ws!==socket)return
+  const widgets=new Map()
+  function walk(w,disabled=false){
+   disabled=disabled||!!w.disabled
+   if(Number.isInteger(w.actionType)&&w.actionType!==1&&Number.isInteger(w.id)){
+    const id='qlc:'+JSON.stringify([w.id,w.functionId,w.actionType,w.caption])
+    widgets.set(id,{...w,disabled})
+   }
+   for(let child of w.children||[])walk(child,disabled)
+  }
+  data.pages.forEach(p=>walk(p))
+  if(JSON.stringify([...widgets.keys()])!==JSON.stringify([...remoteWidgets.keys()])){
+   arm(false);$('remoteButtons').replaceChildren()
+   for(let [id,w] of widgets){let b=button('remoteButtons',w.caption||'Control '+w.id,()=>remoteTrigger(id));b.dataset.key=id}
+  }
+  remoteWidgets=widgets
+  for(let b of $('remoteButtons').children){
+   let w=widgets.get(b.dataset.key);b.classList.toggle('on',[2,255].includes(w.state));b.disabled=!control||w.disabled
+  }
+  $('qlc').textContent='QLC+ · '+widgets.size
+ }catch{if(ws===socket){disconnect();$('log').textContent='No se pudo leer vc.json'}}
+ finally{pending=false}
+}
+$('qlc').onclick=()=>{
+ if(socket)return disconnect()
+ if(location.hostname!=='127.0.0.1')return alert('Abrí Iniciar.cmd y QLC+ 5 con --web en el puerto 9999.')
+ $('remote').hidden=false;arm(false)
+ let ws=socket=new WebSocket('ws://127.0.0.1:9999/qlcplusWS')
+ ws.onopen=()=>{if(socket===ws){refresh(ws);poll=setInterval(()=>refresh(ws),1000)}}
+ ws.onmessage=e=>{if(String(e.data).includes('|BUTTON|'))refresh(ws)}
+ ws.onclose=()=>{if(socket===ws){disconnect();$('log').textContent='QLC+ desconectado · verificá --web y el puerto 9999'}}
+}
+$('remoteArm').onclick=()=>{
+ if(control)return arm(false)
+ if(!remoteWidgets.size||armed)return alert('Esperá la carga de botones y desactivá Art-Net local.')
+ if(confirm('Los botones QLC+ y sus asignaciones MIDI controlarán la consola real. Evitá asignar dos veces la misma nota en QLC+ y G-Light. ¿Habilitar?'))arm(true)
+}
+$('unlink').onclick=disconnect
+$('qxf').onclick=()=>$('profile').click()
+$('profile').onchange=async e=>{
+ const file=e.target.files[0];if(!file||locked())return
+ const doc=new DOMParser().parseFromString(await file.text(),'application/xml')
+ e.target.value=''
+ const q=(x,n)=>Array.from(x.children).filter(v=>v.localName===n)
+ const root=doc.documentElement,modes=q(root,'Mode')
+ if(root.localName!=='FixtureDefinition'||!modes.length)return alert('Perfil QXF sin modos válidos')
+ let defs=new Map(q(root,'Channel').map(c=>[c.getAttribute('Name'),q(c,'Colour')[0]?.textContent]))
+ let name=['Manufacturer','Model'].map(n=>q(root,n)[0]?.textContent).join(' ')
+ modal('Importar perfil QXF','<p id=brand></p>Modo<select id=qmode></select><p id=channels></p>Orden confirmado · D RGB W o X<input id=qorder>Universo<input id=qu value=0 type=number>Dirección<input id=qa value=1 type=number>Cantidad<input id=qn value=1 type=number><p>X es manual y comienza en cero. Verificá cada canal, especialmente obturador, movimiento y funciones especiales.</p><button id=qadd>Añadir modo revisado</button>')
+ $('brand').textContent=name
+ modes.forEach((m,i)=>$('qmode').add(new Option(m.getAttribute('Name'),i)))
+ function preview(){
+  let list=q(modes[+$('qmode').value],'Channel').sort((a,b)=>+a.getAttribute('Number')- +b.getAttribute('Number'))
+  $('qadd').disabled=!list.length||list.some((c,i)=>+c.getAttribute('Number')!==i)
+  $('channels').textContent=list.map((c,i)=>(i+1)+' '+c.textContent).join(' · ')
+  $('qorder').value=list.map(c=>{let n=c.textContent.trim();return ({Red:'R',Green:'G',Blue:'B',White:'W'})[defs.get(n)]||(/^(master dimmer|dimmer|intensity|master)$/i.test(n)?'D':'X')}).join('')
+ }
+ $('qmode').onchange=preview;preview()
+ $('qadd').onclick=()=>{try{
+  let order=$('qorder').value.toUpperCase(),n=+$('qn').value
+  if(!Number.isInteger(n)||n<1||n>128||order.length!==q(modes[+$('qmode').value],'Channel').length)throw Error('Revisá orden y cantidad')
+  add(name,order,+$('qu').value,+$('qa').value,n);$('box').close()
+ }catch(e){alert(e.message)}}
+}
+$('learn').onclick=()=>{modal('Aprender MIDI','Destino<select id=target></select><p>Master requiere CC. Una asignación nueva reemplaza la anterior para ese mensaje.</p><button id=arm>Esperar mensaje</button><button id=cancel>Cancelar aprendizaje</button><button id=clear>Borrar mapa</button>');[...cues.map((q,i)=>[q.name,i]),['Master','master'],['Blackout','bo'],['STOP','stop'],['Tap','tap'],...Array.from(remoteWidgets,([key,w])=>['QLC+ · '+w.caption,key])].forEach(([n,v])=>$('target').add(new Option(n,v)));$('arm').onclick=()=>{let t=$('target').value;learn=isNaN(+t)?t:+t;$('log').textContent='Esperando MIDI…';$('box').close()};$('cancel').onclick=()=>{learn=false;$('log').textContent='';$('box').close()};$('clear').onclick=()=>{if(confirm('¿Borrar asignaciones?')){bindings={};deck();$('box').close()}}}
+$('routes').onclick=()=>{modal('Mapa MIDI','<p>Canal y mensaje → destino. Tocá una asignación para quitarla.</p><div id="routesList"></div>');for(const [k,v] of Object.entries(bindings))button('routesList',k+' → '+(cues[v]?.name||v)+'  ×',()=>{delete bindings[k];held.clear();$('routes').click()});if(!Object.keys(bindings).length)$('routesList').textContent='Sin asignaciones'}
 function mix(now){if(!active)return base;let t=Math.max(0,now-start)*Math.max(30,Math.min(300,+$('bpm').value))/(60000*active.beats),i=Math.floor(t),a=active.frames,b=a[i%a.length],p=i?a[(i-1)%a.length]:origin,m=active.fade?Math.min(1,(t-i)/active.fade):1;return b.map((r,j)=>r.map((x,k)=>clamp(x*m+p[j][k]*(1-m))))}
 function levels(){let u={};rig.forEach((f,i)=>{let a=u[f.u]??=Array(512).fill(0);f.ch.forEach((c,k)=>a[f.a+k-1]=black?0:clamp(nowValues[i][k]*(c==='D'||!f.ch.includes('D')&&'RGBW'.includes(c)?$('master').value/100:1)))});return u}
 function output(flag){armed=flag;$('status').textContent=flag?'● ART-NET '+ip:'● Simulación';$('status').classList.toggle('on',flag)}
 async function send(){if(!armed||busy)return;busy=true;try{let r=await fetch('/dmx',{method:'POST',headers:{'x-gl':key},body:JSON.stringify({ip,universes:levels()}),signal:AbortSignal.timeout(800)});if(!r.ok)throw Error()}catch{output(false);$('log').textContent='Error de salida'}finally{busy=false}}
 setInterval(send,40)
-$('art').onclick=()=>{if(armed){output(false);return}if(location.hostname!=='127.0.0.1'||location.port!=='17861')return alert('Ejecutá Iniciar.cmd para habilitar Art-Net.');modal('Art-Net · unicast','<p>UDP 6454 · universos desde 0 · hasta 16 universos. Todos los canales sin asignar se envían a cero. No compartas destino con otro controlador.</p>IP privada del nodo<input id=ip placeholder="192.168.1.20"><p>Se inicia en blackout. Al desactivar la salida el nodo podría retener el último estado. Usá STOP antes de desconectar.</p><button id=enable>Habilitar salida</button>');$('enable').onclick=()=>{if(!rig.length||!$('ip').value)return;ip=$('ip').value.trim();if(!black)$('bo').click();output(true);$('box').close()}}
+$('art').onclick=()=>{if(armed){output(false);return}if(control)return alert('Desactivá el control de QLC+ primero.');if(location.hostname!=='127.0.0.1'||location.port!=='17861')return alert('Ejecutá Iniciar.cmd para habilitar Art-Net.');modal('Art-Net · unicast','<p>UDP 6454 · universos desde 0 · hasta 16 universos. Todos los canales sin asignar se envían a cero. No compartas destino con otro controlador.</p>IP privada del nodo<input id=ip placeholder="192.168.1.20"><p>Se inicia en blackout. Al desactivar la salida el nodo podría retener el último estado. Usá STOP antes de desconectar.</p><button id=enable>Habilitar salida</button>');$('enable').onclick=()=>{if(!rig.length||!$('ip').value)return;ip=$('ip').value.trim();if(!black)$('bo').click();output(true);$('box').close()}}
 $('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({rig,cues,bindings,bpm:+$('bpm').value})]));a.download='G-Light.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('open').onclick=()=>{if(!locked())$('file').click()}
-$('file').onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());validate(d.rig);if(!d.cues.every(q=>/^#[a-f0-9]{6}$/i.test(q.color)&&q.frames.length&&q.beats>0&&q.frames.every(row=>row.length===d.rig.length&&row.every((r,i)=>r.length===d.rig[i].ch.length&&r.every(x=>Number.isInteger(x)&&x>=0&&x<=255)))))throw Error('Escena inválida');rig=d.rig;reset();bindings=d.bindings||{};cues=d.cues;$('bpm').value=d.bpm;deck()}catch(e){alert(e.message)}}
+$('file').onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());validate(d.rig);if(!d.cues.every(q=>/^#[a-f0-9]{6}$/i.test(q.color)&&q.frames.length&&q.beats>0&&q.frames.every(row=>row.length===d.rig.length&&row.every((r,i)=>r.length===d.rig[i].ch.length&&r.every(x=>Number.isInteger(x)&&x>=0&&x<=255)))))throw Error('Escena inválida');if(locked())return;if(control)arm(false);rig=d.rig;reset();bindings=d.bindings||{};cues=d.cues;$('bpm').value=d.bpm;deck()}catch(e){alert(e.message)}}
 let drag
 function pt(e){let r=$('rig').getBoundingClientRect();return [(e.clientX-r.left)*1100/r.width,(e.clientY-r.top)*620/r.height]}
 $('rig').onpointerdown=e=>{let [x,y]=pt(e),i=rig.findIndex(f=>Math.hypot(f.x-x,f.y-y)<34);if(i<0)return;e.target.setPointerCapture(e.pointerId);drag={i,x,y}}
