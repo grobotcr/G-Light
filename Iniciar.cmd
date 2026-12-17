@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-node bridge.cjs
+if exist "runtime\node.exe" (runtime\node.exe bridge.cjs) else (node bridge.cjs)
 pause
