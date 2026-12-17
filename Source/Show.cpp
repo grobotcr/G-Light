@@ -1,0 +1,242 @@
+#include "Show.h"
+
+namespace gl
+{
+using juce::String;
+
+void Show::tick (double t)
+{
+    const juce::ScopedLock sl (lock);
+    const Cue* q = (active >= 0 && active < (int) cues.size()) ? &cues[(size_t) active] : nullptr;
+    now = mix (q, t - start, bpm, origin, base);
+}
+
+Levels Show::output()
+{
+    const juce::ScopedLock sl (lock);
+    return levels (rig, now, black, master);
+}
+
+Frame Show::snapshot()
+{
+    const juce::ScopedLock sl (lock);
+    return now;
+}
+
+void Show::load (const Project& p)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm;
+        active = -1;
+        base = zeros (rig); now = base; origin = base;
+        sel.clear();
+        for (int i = 0; i < (int) rig.size(); ++i) sel.insert (i);
+    }
+    notify();
+}
+
+Project Show::project()
+{
+    const juce::ScopedLock sl (lock);
+    Project p;
+    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm;
+    return p;
+}
+
+void Show::clear()
+{
+    {
+        const juce::ScopedLock sl (lock);
+        rig.clear(); cues.clear(); bindings.clear(); sel.clear();
+        active = -1; base.clear(); now.clear(); origin.clear();
+    }
+    notify();
+}
+
+int Show::nextAddress (int u) const
+{
+    int a = 0;
+    for (auto& f : rig) if (f.u == u) a = juce::jmax (a, f.a + f.ch.length() - 1);
+    return a + 1;
+}
+
+void Show::add (const String& name, const String& map, int u, int a, int n)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (n < 1 || n > 128) throw Error ("Cantidad de 1 a 128");
+        Rig next = rig;
+        for (int i = 0; i < n; ++i)
+        {
+            Fixture f;
+            f.name = name + " " + String (i + 1);
+            f.ch = map.toUpperCase().removeCharacters (" ");
+            f.u = u; f.a = a + i * f.ch.length();
+            f.x = (float) (95 + 910 * ((i + .5) / n));
+            f.y = (float) (100 + (rig.size() % 4) * 100);
+            next.push_back (f);
+        }
+        validate (next);
+        auto old = rig.size();
+        manual();
+        rig = next;
+        Frame extra;
+        for (size_t i = old; i < rig.size(); ++i) extra.emplace_back ((size_t) rig[i].ch.length(), 0);
+        base.insert (base.end(), extra.begin(), extra.end());
+        now = base;
+        for (auto& q : cues)
+            for (auto& f : q.frames) f.insert (f.end(), extra.begin(), extra.end());
+        sel.clear();
+        for (auto i = old; i < rig.size(); ++i) sel.insert ((int) i);
+    }
+    notify();
+}
+
+void Show::removeSelected()
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (sel.empty()) return;
+        manual();
+        auto keep = [this] (auto& vec) {
+            using V = std::decay_t<decltype (vec)>;
+            V out;
+            for (size_t i = 0; i < vec.size(); ++i) if (! sel.count ((int) i)) out.push_back (vec[i]);
+            vec = out;
+        };
+        keep (rig); keep (base); keep (now); keep (origin);
+        for (auto& q : cues) for (auto& f : q.frames) keep (f);
+        sel.clear();
+    }
+    notify();
+}
+
+void Show::manual()
+{
+    const juce::ScopedLock sl (lock);
+    if (active >= 0) { base = now; active = -1; }
+}
+
+void Show::edit (juce::uint32 rgb, double dim)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        manual();
+        for (int i : sel) if (i < (int) rig.size()) base[(size_t) i] = look (rig[(size_t) i], rgb, dim);
+        now = base;
+    }
+    notify();
+}
+
+void Show::setChannel (int i, int j, int v)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) base.size() || j < 0 || j >= (int) base[(size_t) i].size()) return;
+        manual();
+        base[(size_t) i][(size_t) j] = clamp (v);
+        now = base;
+    }
+    notify();
+}
+
+void Show::go (int i)
+{
+    const juce::ScopedLock sl (lock);
+    if (i < 0 || i >= (int) cues.size()) return;
+    origin = now; active = i; start = clockMs();
+}
+
+void Show::stop()
+{
+    const juce::ScopedLock sl (lock);
+    manual();
+    base = zeros (rig);
+}
+
+void Show::record (const String& name, const String& color)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        Cue q;
+        q.name = name; q.color = color; q.frames = { now }; q.beats = 2; q.fade = .5;
+        cues.push_back (q);
+    }
+    notify();
+}
+
+void Show::create (const String& name, const juce::StringArray& pal, double level, double beats, double fade, const String& kind)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        std::vector<int> idx (sel.begin(), sel.end());
+        cues.push_back (pattern (name, pal, level, beats, fade, kind, rig, idx, now));
+    }
+    notify();
+}
+
+void Show::addCue (Cue q)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        cues.push_back (std::move (q));
+    }
+    notify();
+}
+
+void Show::deleteActive()
+{
+    {
+        const juce::ScopedLock sl (lock);
+        int i = active;
+        if (i < 0) return;
+        manual();
+        cues.erase (cues.begin() + i);
+        for (auto it = bindings.begin(); it != bindings.end();)
+        {
+            if (it->second.cue == i) { it = bindings.erase (it); continue; }
+            if (it->second.cue > i) --it->second.cue;
+            ++it;
+        }
+    }
+    notify();
+}
+
+bool Show::samePatch (const Rig& other) const
+{
+    if (other.size() != rig.size()) return false;
+    for (size_t i = 0; i < rig.size(); ++i)
+        if (other[i].u != rig[i].u || other[i].a != rig[i].a || other[i].ch != rig[i].ch) return false;
+    return true;
+}
+
+void Show::merge (const Project& p)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        for (auto& q : p.cues) cues.push_back (q);
+    }
+    notify();
+}
+
+void Show::demo()
+{
+    clear();
+    add ("Wash", "DRGBW", 0, 1, 8);
+    add ("Front", "D", 0, 41, 4);
+    add ("Back", "RGB", 0, 45, 6);
+    const juce::ScopedLock sl (lock);
+    for (size_t i = 0; i < rig.size(); ++i) rig[i].y = i < 8 ? 76.f : i < 12 ? 306.f : 540.f;
+    for (int i = 8; i < 12; ++i) base[(size_t) i] = { 94 };
+    now = base;
+    sel.clear();
+    for (int i = 0; i < (int) rig.size(); ++i) if (i < 8 || i >= 12) sel.insert (i);
+    for (auto& name : { "Polar", "Fuego", "Bosque", "Navidad" })
+        create (name, palettes().at (name), 210, 5, .95, "Ola");
+    create ("Contraluz", { "#3088ff" }, 200, 1, .5, "Barrido");
+    create ("Cobre", { "#ff893a" }, 176, 4, .8, "Fijo");
+    create ("Hielo", { "#60baff" }, 230, 2, .8, "Fijo");
+    go (0);
+}
+}

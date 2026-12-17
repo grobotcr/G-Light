@@ -1,0 +1,113 @@
+// G-Light · núcleo independiente de la interfaz: modelo, mezcla, protocolos e importación.
+#pragma once
+#include <juce_core/juce_core.h>
+#include <array>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+namespace gl
+{
+using Row = std::vector<juce::uint8>;
+using Frame = std::vector<Row>;
+using Universe = std::array<juce::uint8, 512>;
+using Levels = std::map<int, Universe>;
+
+struct Error : std::runtime_error
+{
+    explicit Error (const juce::String& m) : std::runtime_error (m.toStdString()) {}
+    juce::String text() const { return juce::String::fromUTF8 (what()); }
+};
+
+struct Fixture
+{
+    juce::String name, ch;   // ch: una letra por canal: D R G B W X
+    int u = 0, a = 1;        // universo desde 0, dirección desde 1
+    float x = 100, y = 100;  // posición en la planta lógica de 1100×620
+    bool has (juce::juce_wchar c) const { return ch.containsChar (c); }
+};
+using Rig = std::vector<Fixture>;
+
+struct Cue
+{
+    juce::String name, color = "#598ff1";
+    std::vector<Frame> frames;
+    double beats = 1, fade = 0;                // modo por pulsos
+    std::optional<double> fadeMs;              // escena QXW con fundido en ms
+    std::vector<double> times, fades;          // secuencias con tiempos absolutos (ms)
+    double end = 0;
+    bool loop = false;
+    bool timed() const { return ! times.empty() || fadeMs.has_value(); }
+};
+
+struct Target
+{
+    int cue = -1;            // índice de escena, o -1
+    juce::String action;     // master, bo, stop, tap, qlc:…
+    bool operator== (const Target& o) const { return cue == o.cue && action == o.action; }
+    bool valid() const { return cue >= 0 || action.isNotEmpty(); }
+};
+using Bindings = std::map<juce::String, Target>;
+
+struct Project
+{
+    Rig rig;
+    std::vector<Cue> cues;
+    Bindings bindings;
+    double bpm = 120;
+    bool sceneOnly = false;
+    juce::String report;
+};
+
+juce::uint8 clamp (double);
+void validate (const Rig&);
+Row look (const Fixture&, juce::uint32 rgb, double dim);
+juce::uint32 parseHex (const juce::String&);
+Frame zeros (const Rig&);
+Frame blend (const Frame& from, const Frame& to, double m);
+Frame timeline (const Cue&, double ms, const Frame& initial);
+Frame mix (const Cue* active, double elapsedMs, double bpm, const Frame& origin, const Frame& base);
+Levels levels (const Rig&, const Frame& now, bool black, double master);
+Cue pattern (const juce::String& name, const juce::StringArray& palette, double level, double beats, double fade,
+             const juce::String& kind, const Rig&, const std::vector<int>& selection, const Frame& now);
+
+// Protocolos
+juce::MemoryBlock artnetPacket (int universe, const Universe&, juce::uint8 sequence);
+bool artnetDecode (const void*, size_t, int& universe, std::vector<juce::uint8>& values);
+juce::MemoryBlock sacnPacket (int universe, const Universe&, juce::uint8 sequence, const juce::uint8 (&cid)[16], const juce::String& sourceName);
+juce::MemoryBlock enttecProPacket (const Universe&);
+bool validTarget (const juce::String& ip);
+
+// Archivos
+juce::var toJson (const Project&);
+Project fromJson (const juce::var&);
+void checkProject (const Project&);
+Project fromQLC (const juce::String& xml);
+
+struct QxfProfile
+{
+    struct Mode { juce::String name, order; juce::StringArray channels; bool contiguous = true; };
+    juce::String name;
+    std::vector<Mode> modes;
+};
+QxfProfile parseQxf (const juce::String& xml);
+
+// MIDI: notas, CC, Program Change y reloj, con el mismo mapa para todos los puertos
+struct MidiMapper
+{
+    Bindings* bindings = nullptr;
+    std::optional<Target> learn;
+    std::set<juce::String> held;
+    std::deque<double> clock;
+    juce::String clockPort;
+    std::function<void (const Target&)> fire;
+    std::function<void (int)> master;
+    std::function<void (int)> bpm;
+    std::function<void (const juce::String&)> signal, learned;
+    void handle (const juce::uint8* data, int size, const juce::String& source, double nowMs);
+};
+}

@@ -1,0 +1,190 @@
+#pragma once
+#include "Dialogs.h"
+#include "Net.h"
+#include <juce_audio_devices/juce_audio_devices.h>
+
+namespace gl
+{
+class StageView : public juce::Component
+{
+public:
+    explicit StageView (Show& s) : show (s) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    std::function<void()> onSelect, onMoved;
+private:
+    juce::Point<float> toLogical (juce::Point<float>) const;
+    juce::AffineTransform transform() const;
+    Show& show;
+    int dragging = -1;
+    bool moved = false;
+    juce::Point<float> downAt;
+};
+
+class ColourWheel : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    void resized() override { image = {}; }
+    void mouseDown (const juce::MouseEvent& e) override { pick (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { pick (e); }
+    std::function<void (juce::Colour)> onPick;
+private:
+    void pick (const juce::MouseEvent&);
+    juce::Image image;
+};
+
+class CueDeck : public juce::Component
+{
+public:
+    explicit CueDeck (Show& s) : show (s) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    int heightFor (int width) const;
+    std::function<void (int)> onGo;
+    std::function<juce::String (int)> label;
+private:
+    juce::Rectangle<int> tile (int i) const;
+    int columns() const { return juce::jmax (1, getWidth() / 150); }
+    Show& show;
+};
+
+class FixtureList : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit FixtureList (Show&);
+    void resized() override { list.setBounds (getLocalBounds()); }
+    void refresh() { list.updateContent(); list.repaint(); }
+    std::function<void()> onSelect;
+private:
+    int getNumRows() override { return (int) show.rig.size(); }
+    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+    Show& show;
+    juce::ListBox list;
+};
+
+class QlcRemote;
+
+class MainComponent : public juce::Component,
+                      private juce::Timer,
+                      private juce::MidiInputCallback,
+                      public juce::FileDragAndDropTarget
+{
+public:
+    MainComponent();
+    ~MainComponent() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+    void filesDropped (const juce::StringArray& files, int, int) override;
+    void saveAutosave();
+    bool emitting() { return engine.emitting(); }
+    friend class QlcRemote;
+
+private:
+    void timerCallback() override;
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+
+    // Acciones
+    void newProject();
+    void openFile();
+    void openPath (const juce::File&);
+    void loadProject (const Project&, const juce::String& source);
+    void save (bool as);
+    void exportScene();
+    void patchDialog();
+    void qxfDialog();
+    void wizardDialog();
+    void midiDialog();
+    void learnDialog();
+    void routesDialog();
+    void outputDialog();
+    void qlcMenu();
+    void launchQlc();
+    void captureArtNet();
+    void recordScene();
+    void deleteScene();
+    void removeFixtures();
+    void selectionChanged();
+    void edited();
+    void fire (const Target&);
+    void toggleBlackout();
+    void tap();
+    void setBpm (double);
+    void log (const juce::String&);
+    bool locked();
+
+    // MIDI y QLC+
+    void openMidiPorts();
+    void midiIn (const std::vector<juce::uint8>&, const juce::String& source, double t);
+    void connectQlc();
+    void disconnectQlc (const juce::String& reason = {});
+    void qlcWidgets (std::vector<QlcWidget>);
+    void remoteTrigger (const juce::String& key);
+    void armControl (bool);
+    void refreshDeck();
+    void layoutRemote();
+    void rebuildChannels();
+
+    juce::PropertiesFile& settings();
+    juce::File autosaveFile() const;
+
+    Show show;
+    Engine engine { show };
+    Theme theme;
+    juce::ApplicationProperties props;
+    juce::File currentFile;
+    bool dirty = false;
+    int lastActive = -2;
+    size_t lastCueCount = 0;
+    double lastTap = 0, lastSave = 0;
+
+    MidiMapper mapper;
+    std::vector<std::unique_ptr<juce::MidiInput>> inputs;
+    juce::StringArray midiPorts;
+    juce::MidiDeviceListConnection midiWatch;
+
+    std::unique_ptr<QlcRemote> qlc;
+    std::vector<QlcWidget> widgets;
+    bool control = false;
+
+    std::unique_ptr<juce::FileChooser> chooser;
+    std::atomic<bool> capturing { false };
+
+    // Interfaz
+    juce::Label logo, version;
+    juce::TextButton bNew { "Nuevo" }, bOpen { "Abrir" }, bSave { "Guardar" }, bPatch { "Patch +" }, bQxf { "Perfil QXF" },
+        bWizard { juce::String::fromUTF8 ("✦ Crear escenas") }, bMidi { "MIDI" }, bQlc { "QLC+" }, bOut { "Salida DMX" };
+    juce::Label listCap, inspectorCap, deckCap;
+    juce::TextButton bAll { "Todas" }, bNone { "Ninguna" }, bRemove { juce::String::fromUTF8 ("Retirar selección") };
+    FixtureList fixtures { show };
+    juce::Label title, song, logLabel, hint;
+    juce::TextButton bTap { "Tap" };
+    juce::Slider bpm;
+    StageView stage { show };
+    ColourWheel wheel;
+    juce::Label hex, intensityLabel;
+    juce::Slider intensity;
+    juce::Viewport channelView;
+    juce::Component channelBox;
+    juce::OwnedArray<juce::Slider> channelSliders;
+    juce::OwnedArray<juce::Label> channelLabels;
+    juce::TextButton bRecord { juce::String::fromUTF8 ("＋ Capturar escena") };
+    juce::TextButton bListen { "Capturar Art-Net" }, bExport { "Guardar escena" }, bLearn { "Aprender MIDI" },
+        bRoutes { "Mapa MIDI" }, bDelete { "Eliminar activa" };
+    juce::Viewport deckView;
+    CueDeck deck { show };
+    juce::Label status, signal, masterLabel, percent;
+    juce::Slider master;
+    juce::TextButton bBlack { "Blackout" }, bStop { juce::String::fromUTF8 ("■ STOP") };
+    juce::Component remotePanel, remoteBox;
+    juce::Label remoteState;
+    juce::TextButton bArm { "Habilitar control" }, bUnlink { "Desconectar" };
+    juce::OwnedArray<juce::TextButton> remoteButtons;
+    juce::Colour picked { 0xff37b7ff };
+};
+}

@@ -1,0 +1,64 @@
+// Estado en vivo del show. El hilo de salida y la interfaz lo comparten bajo un candado.
+#pragma once
+#include "Core.h"
+
+namespace gl
+{
+class Show
+{
+public:
+    juce::CriticalSection lock;
+    Rig rig;
+    std::vector<Cue> cues;
+    Bindings bindings;
+    std::set<int> sel;
+    Frame base, origin, now;
+    int active = -1;
+    double start = 0, bpm = 105, master = 100;
+    bool black = false;
+    std::function<void()> changed;   // se llama tras cada edición (autoguardado)
+
+    static double clockMs() { return juce::Time::getMillisecondCounterHiRes(); }
+
+    void tick (double t);
+    Levels output();
+    Frame snapshot();
+
+    void load (const Project&);
+    Project project();
+    void clear();
+    void demo();
+
+    void add (const juce::String& name, const juce::String& map, int u, int a, int n);
+    void removeSelected();
+    void manual();
+    void edit (juce::uint32 rgb, double dim);
+    void setChannel (int fixture, int channel, int value);
+    void go (int i);
+    void stop();
+    void record (const juce::String& name, const juce::String& color);
+    void create (const juce::String& name, const juce::StringArray& palette, double level, double beats, double fade, const juce::String& kind);
+    void deleteActive();
+    void addCue (Cue);
+    void merge (const Project&);   // escena independiente con el mismo patch
+    bool samePatch (const Rig&) const;
+    int nextAddress (int universe) const;
+
+private:
+    void notify() { if (changed) changed(); }
+};
+
+inline const std::map<juce::String, juce::StringArray>& palettes()
+{
+    static const std::map<juce::String, juce::StringArray> p {
+        { "Polar", { "#287bff", "#24e6ce", "#976aff" } },
+        { "Fuego", { "#ff382c", "#ff9626", "#ffe177" } },
+        { juce::String::fromUTF8 ("Orquídea"), { "#782aff", "#ff4191", "#4131fe" } },
+        { "Bosque", { "#0ec568", "#1be2cf", "#096489" } },
+        { "Navidad", { "#f31c37", "#ffb839", "#17ae53" } },
+        { "Templo", { "#ffd9a0", "#ffb35c", "#fff3e0" } },
+        { juce::String::fromUTF8 ("Adoración"), { "#3a2bff", "#8f3bff", "#ff5fd2" } },
+    };
+    return p;
+}
+}

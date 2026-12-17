@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.22)
+project(GLight VERSION 1.0.0 LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+  # Runtime estático: el .exe funciona sin instalar Visual C++ Redistributable.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_compile_options(/utf-8)
+endif()
+
+set(GLIGHT_JUCE_DIR "" CACHE PATH "Carpeta local de JUCE (opcional)")
+if(GLIGHT_JUCE_DIR)
+  add_subdirectory(${GLIGHT_JUCE_DIR} juce)
+else()
+  include(FetchContent)
+  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.12 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(JUCE)
+endif()
+
+set(GLIGHT_CORE Source/Core.cpp Source/Show.cpp Source/Net.cpp)
+
+juce_add_gui_app(GLight
+  PRODUCT_NAME "G-Light"
+  VERSION ${PROJECT_VERSION}
+  COMPANY_NAME "grobotcr"
+  BUNDLE_ID "com.grobotcr.glight"
+  ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png"
+  ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png")
+target_sources(GLight PRIVATE ${GLIGHT_CORE} Source/Main.cpp Source/MainComponent.cpp Source/Dialogs.cpp)
+target_compile_definitions(GLight PRIVATE
+  JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
+  JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:GLight,JUCE_PRODUCT_NAME>"
+  JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:GLight,JUCE_VERSION>"
+  JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(GLight PRIVATE
+  juce::juce_gui_extra juce::juce_audio_devices juce::juce_audio_basics
+  juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+include(CTest)
+if(BUILD_TESTING)
+  juce_add_console_app(GLightTests PRODUCT_NAME "GLightTests")
+  target_sources(GLightTests PRIVATE ${GLIGHT_CORE} tests/CoreTests.cpp)
+  target_compile_definitions(GLightTests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+  target_link_libraries(GLightTests PRIVATE juce::juce_core juce::juce_recommended_config_flags)
+  add_test(NAME core COMMAND GLightTests)
+endif()

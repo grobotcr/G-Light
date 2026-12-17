@@ -1,0 +1,188 @@
+// Pruebas del núcleo: las mismas que tenía la versión HTML, más las nuevas salidas.
+#include "../Source/Net.h"
+#include <iostream>
+
+using namespace gl;
+static int failed = 0, passed = 0;
+#define CHECK(cond) do { if (cond) ++passed; else { ++failed; std::cerr << "FALLA " << __LINE__ << ": " #cond "\n"; } } while (0)
+template <typename F> static bool throws (F f) { try { f(); } catch (const Error&) { return true; } return false; }
+
+static void midiTests()
+{
+    Bindings b { { "CC1/7", { -1, "master" } }, { "CC1/8", { -1, "bo" } }, { "N1/60", { 0, {} } }, { "PC2/4", { 1, {} } } };
+    std::vector<juce::String> events;
+    int master = -1;
+    auto setup = [&] {
+        MidiMapper m;
+        m.bindings = &b;
+        m.fire = [&] (const Target& t) { events.push_back (t.cue >= 0 ? juce::String (t.cue) : t.action); };
+        m.master = [&] (int v) { master = v; };
+        events.clear();
+        return m;
+    };
+    auto send = [] (MidiMapper& m, std::initializer_list<int> bytes, juce::String src = {}) {
+        std::vector<juce::uint8> d (bytes.begin(), bytes.end());
+        m.handle (d.data(), (int) d.size(), src, 0);
+    };
+    {   // Note On, velocidad cero y Program Change por canal
+        auto m = setup();
+        send (m, { 144, 60, 90 }); send (m, { 144, 60, 0 }); send (m, { 145, 60, 90 }); send (m, { 193, 4 });
+        CHECK ((events == std::vector<juce::String> { "0", "1" }));
+    }
+    {   // CC mantenido no dispara blackout dos veces
+        auto m = setup();
+        for (int v : { 0, 65, 80, 127, 0, 127 }) send (m, { 176, 8, v });
+        CHECK ((events == std::vector<juce::String> { "bo", "bo" }));
+    }
+    {   // master continuo y aprendizaje
+        auto m = setup();
+        for (int v : { 0, 64, 97, 127 }) { send (m, { 176, 7, v }); CHECK (master == (int) std::lround (v * 100.0 / 127)); }
+        m.learn = Target { 3, {} };
+        send (m, { 144, 72, 120 }); send (m, { 144, 72, 80 });
+        CHECK ((events == std::vector<juce::String> { "3" }));
+    }
+    {   // dos puertos pueden mantener el mismo CC
+        auto m = setup();
+        for (auto p : { "a", "a", "b", "b" }) send (m, { 176, 8, 127 }, p);
+        CHECK ((events == std::vector<juce::String> { "bo", "bo" }));
+    }
+    {   // el reloj sigue solo el origen elegido
+        auto m = setup();
+        m.clockPort = "b";
+        send (m, { 248 }, "a"); send (m, { 248 }, "b");
+        CHECK (m.clock.size() == 1);
+    }
+}
+
+static void protocolTests()
+{
+    Universe lv {};
+    lv[511] = 222;
+    auto b = artnetPacket (257, lv, 1);
+    auto* p = (const juce::uint8*) b.getData();
+    CHECK (b.getSize() == 530);
+    CHECK ((p[8] | (p[9] << 8)) == 0x5000);
+    CHECK ((p[14] | (p[15] << 8)) == 257);
+    CHECK (((p[16] << 8) | p[17]) == 512);
+    CHECK (p[529] == 222);
+    CHECK (throws ([&] { artnetPacket (32768, lv, 1); }));
+    int u; std::vector<juce::uint8> v;
+    CHECK (artnetDecode (b.getData(), b.getSize(), u, v) && u == 257 && v[511] == 222);
+    CHECK (! artnetDecode (b.getData(), 511, u, v));
+
+    juce::uint8 cid[16] {};
+    auto s = sacnPacket (1, lv, 7, cid, "G-Light");
+    auto* q = (const juce::uint8*) s.getData();
+    CHECK (s.getSize() == 638 && memcmp (q + 4, "ASC-E1.17", 9) == 0 && q[111] == 7 && q[114] == 1 && q[125] == 0 && q[637] == 222);
+    auto e = enttecProPacket (lv);
+    CHECK (e.getSize() == 518 && ((const juce::uint8*) e.getData())[0] == 0x7e && ((const juce::uint8*) e.getData())[517] == 0xe7);
+
+    CHECK (validTarget ("192.168.1.20") && validTarget ("2.0.0.10") && validTarget ("10.0.0.255"));
+    CHECK (! validTarget ("8.8.8.8") && ! validTarget ("192.168.1.0") && ! validTarget ("192.168.01.2") && ! validTarget ("192.168.1"));
+}
+
+static void showTests()
+{
+    Cue q;
+    q.frames = { { { 100 } }, { { 200 } } };
+    q.times = { 0, 200 }; q.fades = { 0, 100 }; q.end = 400;
+    CHECK (timeline (q, 250, { { 0 } })[0][0] == 150);
+    CHECK (timeline (q, 400, { { 0 } })[0][0] == 0);
+    q.loop = true;
+    CHECK (timeline (q, 410, { { 0 } })[0][0] == 100);
+
+    Project bad;
+    bad.rig = { Fixture { "A", "D", 0, 1 } };
+    Cue c; c.name = "A"; c.color = "#ffffff"; c.frames = { { { 1, 2 } } };
+    bad.cues = { c };
+    CHECK (throws ([&] { checkProject (bad); }));
+
+    Show show;
+    show.demo();
+    CHECK (show.rig.size() == 18 && show.cues.size() == 7);
+    auto json = juce::JSON::toString (toJson (show.project()));
+    auto back = fromJson (juce::JSON::parse (json));
+    CHECK (back.rig.size() == 18 && back.cues.size() == 7 && back.cues[0].frames == show.cues[0].frames);
+
+    // Retirar luces conserva las escenas
+    show.sel = { 0, 1 };
+    show.removeSelected();
+    CHECK (show.rig.size() == 16 && show.cues.size() == 7 && show.cues[0].frames[0].size() == 16);
+    CHECK (throws ([&] { show.add ("X", "D", 0, 41, 1); }));   // superpuesta con Front
+
+    // Master atenúa D y RGB sin D; blackout envía cero
+    Rig rig { Fixture { "P", "RGB", 0, 1 }, Fixture { "W", "DRGBW", 1, 10 } };
+    Frame now { { 200, 100, 50 }, { 200, 255, 0, 0, 0 } };
+    auto lv = levels (rig, now, false, 50);
+    CHECK (lv[0][0] == 100 && lv[1][9] == 100 && lv[1][10] == 255);
+    CHECK (levels (rig, now, true, 100)[1][10] == 0);
+}
+
+static void importTests()
+{
+    juce::String qxw = R"(<?xml version="1.0"?><Workspace><Engine>
+<Fixture><Manufacturer>G</Manufacturer><Model>LPC010N</Model><ID>0</ID><Name>Par 1</Name><Universe>0</Universe><Address>0</Address><Channels>8</Channels></Fixture>
+<Function ID="1" Type="Scene" Name="Rojo"><Speed FadeIn="500"/><FixtureVal ID="0">0,255,1,255</FixtureVal></Function>
+<Function ID="2" Type="Scene" Name="Azul"><FixtureVal ID="0">0,255,3,255</FixtureVal></Function>
+<Function ID="3" Type="Chaser" Name="Paso"><Direction>Forward</Direction><RunOrder>Loop</RunOrder><Step Number="0" FadeIn="0" Hold="1000">1</Step><Step Number="1" FadeIn="200" Hold="1000">2</Step></Function>
+</Engine><VirtualConsole><Frame><Button Caption="60 Paso"><Function ID="3"/><Input Universe="0" Channel="188"/></Button></Frame></VirtualConsole></Workspace>)";
+    auto p = fromQLC (qxw);
+    CHECK (p.rig.size() == 1 && p.rig[0].ch == "DRGBWXXX");
+    CHECK (p.cues.size() == 1 && p.cues[0].name == "Paso" && p.cues[0].loop && p.cues[0].end == 2000);
+    CHECK (p.bindings.count ("N1/60") && p.bindings["N1/60"].cue == 0);
+    CHECK (throws ([&] { fromQLC ("<!ENTITY x>"); }));
+
+    juce::String qxf = R"(<FixtureDefinition><Manufacturer>Acme</Manufacturer><Model>Par</Model>
+<Channel Name="Dimmer" Preset="IntensityMasterDimmer"/><Channel Name="Red"><Colour>Red</Colour></Channel><Channel Name="Green" Preset="IntensityGreen"/><Channel Name="Strobe"/>
+<Mode Name="4ch"><Channel Number="0">Dimmer</Channel><Channel Number="1">Red</Channel><Channel Number="2">Green</Channel><Channel Number="3">Strobe</Channel></Mode></FixtureDefinition>)";
+    auto f = parseQxf (qxf);
+    CHECK (f.name == "Acme Par" && f.modes.size() == 1 && f.modes[0].order == "DRGX");
+
+    juce::var vc = juce::JSON::parse (R"({"pages":[{"children":[{"id":32,"functionId":5,"actionType":0,"caption":"Intro","state":255},{"id":33,"actionType":1}]}]})");
+    auto w = parseVc (vc);
+    CHECK (w.size() == 1 && w[0].key == "qlc:[32,5,0,\"Intro\"]" && qlcCommand (w[0]) == "32|0");
+}
+
+static void captureTest()
+{
+    std::map<int, int> required { { 0, 512 }, { 4, 5 } };
+    Capture result;
+    juce::Thread::launch ([&] {
+        juce::Thread::sleep (200);
+        juce::DatagramSocket s;
+        s.bindToPort (0);
+        for (int u : { 0, 4 })
+        {
+            Universe lv;
+            lv.fill ((juce::uint8) u);
+            auto b = artnetPacket (u, lv, 1);
+            s.write ("127.0.0.1", 6454, b.getData(), (int) b.getSize());
+        }
+    });
+    result = capture (required, 3000);
+    CHECK (result.error.isEmpty() && result.frames[4][4] == 4);
+}
+
+static void engineTest()
+{
+    // El motor calcula y emite solo, sin interfaz: la captura local recibe el universo 0.
+    Show show;
+    show.add ("P", "DRGB", 0, 1, 1);
+    show.edit (0xff0000, 200);
+    Engine engine (show);
+    OutputConfig c;
+    c.mode = OutputConfig::artnet;
+    c.ip = "127.0.0.1";
+    engine.setOutput (c);
+    auto r = capture ({ { 0, 4 } }, 3000);
+    engine.setOutput ({});
+    CHECK (r.error.isEmpty() && r.frames[0][0] == 200 && r.frames[0][1] == 255 && r.frames[0][2] == 0);
+    CHECK (engine.sentFrames > 0);
+}
+
+int main()
+{
+    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest();
+    std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
+    return failed ? 1 : 0;
+}

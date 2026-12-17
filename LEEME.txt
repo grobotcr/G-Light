@@ -1,0 +1,39 @@
+G-LIGHT 1.0 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+
+INSTALAR
+- Instalador: ejecutá G-Light-1.0.0-Instalador.exe. Se instala en tu usuario, sin
+  permisos de administrador, y crea el acceso en el menú Inicio.
+- Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
+- Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
+  Tocá "Más información" y luego "Ejecutar de todas formas".
+- La primera vez que uses Capturar Art-Net, el Firewall de Windows puede preguntar
+  si permitís la red. Aceptá en redes privadas.
+
+QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
+- Ya no usa navegador ni Node.js. Es una sola aplicación.
+- La salida DMX corre en su propio hilo a 40 cuadros por segundo, aunque la ventana
+  esté minimizada o tapada.
+- Autoguardado: cada cambio se guarda solo y al abrir se recupera la última sesión
+  (%APPDATA%\G-Light\autosave.json).
+- Salidas: Art-Net unicast, sACN (E1.31, multicast o unicast) y Enttec DMX USB Pro.
+- Si la red o la interfaz USB fallan, la salida NO se apaga: sigue intentando y muestra
+  el aviso en rojo abajo a la izquierda.
+- Las entradas MIDI y el reloj se recuerdan y se reconectan solos.
+- Retirar luces ya no borra las escenas.
+- Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
+  También podés arrastrar el archivo sobre la ventana.
+
+USO RÁPIDO
+1 PATCH: Patch + (perfil, universo desde 0, dirección desde 1) o Perfil QXF.
+  X es un canal manual sin semántica. Contrastá cada modo con el manual.
+2 ESCENAS: seleccioná luces y usá Crear escenas, o Capturar escena.
+3 MIDI: elegí puertos y reloj. Aprender MIDI > destino > Esperar mensaje.
+  CC de botones se activa desde 64. Master usa CC.
+4 SALIDA DMX: usá una red de pruebas aislada. La salida arranca en blackout:
+  levantá Blackout para emitir. Antes de cerrar, STOP y verificá el estado físico.
+5 QLC+: menú QLC+ > Abrir QLC+ con servidor web, luego Conectar a la consola
+  virtual. Revisá los botones en solo lectura antes de habilitar el control.
+  El control remoto de QLC+ y la salida propia son excluyentes.
+
+Atajos: Ctrl+S guardar · Ctrl+Mayús+S guardar como · Ctrl+O abrir.
+No está validado para producción. Probá primero en simulación.
