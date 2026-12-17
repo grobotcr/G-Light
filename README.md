@@ -6,8 +6,8 @@ importación de workspaces QXW y perfiles QXF de QLC+, y control remoto de la co
 
 ## Descargar
 
-En **Releases** están el instalador (`G-Light-x.y.z-Instalador.exe`) y la versión portátil (`.zip`).
-Cada cambio en `main` también genera ambos en **Actions → G-Light Windows → Artifacts**.
+Cada cambio en `main` genera el instalador (`G-Light-x.y.z-Instalador.exe`) y la versión portátil (`.zip`)
+en **Actions → G-Light Windows → Artifacts**. Al publicar una etiqueta `v*` también se suben a **Releases**.
 
 ## Compilar
 
@@ -30,4 +30,4 @@ El ejecutable queda en `build/GLight_artefacts/Release/G-Light.exe` (runtime est
 - `tests/CoreTests.cpp` pruebas.
 - `installer/G-Light.iss` instalador (Inno Setup).
 
-La versión HTML anterior está en la etiqueta `v0.5-html`.
+La versión HTML anterior está en el historial, commit `b98e34d` (G-Light 0.5).
