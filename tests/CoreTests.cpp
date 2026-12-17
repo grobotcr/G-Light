@@ -1,5 +1,6 @@
 // Pruebas del núcleo: las mismas que tenía la versión HTML, más las nuevas salidas.
 #include "../Source/Net.h"
+#include "../Source/Web.h"
 #include <iostream>
 
 using namespace gl;
@@ -170,19 +171,104 @@ static void engineTest()
     show.add ("P", "DRGB", 0, 1, 1);
     show.edit (0xff0000, 200);
     Engine engine (show);
-    OutputConfig c;
-    c.mode = OutputConfig::artnet;
-    c.ip = "127.0.0.1";
-    engine.setOutput (c);
+    UniverseIO io;
+    io.u = 0; io.mode = Out::artnet; io.ip = "127.0.0.1";
+    engine.setRouting ({ io });
     auto r = capture ({ { 0, 4 } }, 3000);
-    engine.setOutput ({});
+    engine.setRouting ({});
     CHECK (r.error.isEmpty() && r.frames[0][0] == 200 && r.frames[0][1] == 255 && r.frames[0][2] == 0);
     CHECK (engine.sentFrames > 0);
+
+    UniverseIO bad;
+    bad.mode = Out::artnet; bad.ip = "8.8.8.8";
+    CHECK (routingCheck ({ bad }).isNotEmpty());
+    auto back = routingFromVar (juce::JSON::parse (juce::JSON::toString (routingToVar ({ io }))));
+    CHECK (back.size() == 1 && back[0].mode == Out::artnet && back[0].ip == "127.0.0.1" && back[0].netUniverse() == 0);
+}
+
+static void deskShowTests()
+{
+    Show show;
+    show.add ("P", "D", 0, 1, 2);
+    show.setDesk (0, 1, 77);
+    auto lv = show.output();
+    CHECK (lv[0][1] == 77 && lv[0][0] == 0);
+    CHECK (show.deskFrame()[1][0] == 77);
+    show.releaseDesk();
+    CHECK (show.output()[0][1] == 0);
+
+    show.record ("A", "#ffffff");
+    show.record ("B", "#000000");
+    Timeline tl;
+    tl.blocks = { { 0, 0, 1000 }, { 1, 1000, 1000 } };
+    show.shows = { tl };
+    CHECK (tl.blockAt (500) == 0 && tl.blockAt (1500) == 1 && tl.blockAt (2500) == -1 && tl.length() == 2000);
+    show.play (0);
+    CHECK (show.playing == 0 && show.active == 0);
+    show.active = 1; show.deleteActive();
+    CHECK (show.shows[0].blocks.size() == 1 && show.playing == -1);
+    auto json = fromJson (juce::JSON::parse (juce::JSON::toString (toJson (show.project()))));
+    CHECK (json.shows.size() == 1 && json.shows[0].blocks[0].cue == 0);
+
+    WebServer web (show);
+    int status; juce::String type;
+    web.handle ("POST", "/api/master?v=40", {}, status, type);
+    CHECK (status == 200 && show.master == 40);
+    auto st = juce::JSON::parse (web.handle ("GET", "/api/state", {}, status, type));
+    CHECK (st["cues"].size() == 1 && (int) st["master"] == 40);
+    web.handle ("GET", "/", {}, status, type);
+    CHECK (type.startsWith ("text/html"));
+    CHECK (web.start (18080, "1234"));
+    auto denied = httpGet ("127.0.0.1", 18080, "/api/state", 2000);
+    auto okBody = httpGet ("127.0.0.1", 18080, "/api/state?pin=1234", 2000);
+    web.stop();
+    CHECK (denied.isEmpty() && juce::JSON::parse (okBody)["cues"].size() == 1);
+}
+
+static void formatTests()
+{
+    juce::String gdtf = R"(<GDTF DataVersion="1.1"><FixtureType Name="Par" Manufacturer="Acme"><DMXModes>
+<DMXMode Name="Std"><DMXChannels>
+<DMXChannel DMXBreak="1" Offset="1,2"><LogicalChannel Attribute="Dimmer"/></DMXChannel>
+<DMXChannel DMXBreak="1" Offset="3"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
+<DMXChannel DMXBreak="1" Offset="4"><LogicalChannel Attribute="ColorAdd_G"/></DMXChannel>
+<DMXChannel DMXBreak="1" Offset="5"><LogicalChannel Attribute="ColorAdd_B"/></DMXChannel>
+<DMXChannel DMXBreak="1" Offset="6"><LogicalChannel Attribute="Shutter1"/></DMXChannel>
+</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>)";
+    auto prof = parseGdtfXml (gdtf);
+    CHECK (prof.name == "Acme Par" && prof.modes.size() == 1 && prof.modes[0].order == "DXRGBX");
+
+    auto zipOf = [] (std::vector<std::pair<juce::String, juce::MemoryBlock>> entries) {
+        juce::ZipFile::Builder b;
+        for (auto& [name, data] : entries) b.addEntry (new juce::MemoryInputStream (data, true), 5, name, juce::Time::getCurrentTime());
+        juce::MemoryOutputStream out;
+        b.writeToStream (out, nullptr);
+        return out.getMemoryBlock();
+    };
+    auto text = [] (const juce::String& s) { return juce::MemoryBlock (s.toRawUTF8(), s.getNumBytesAsUTF8()); };
+    auto gdtfZip = zipOf ({ { "description.xml", text (gdtf) } });
+    CHECK (parseGdtf (gdtfZip).modes[0].order == "DXRGBX");
+    juce::String scene = R"(<GeneralSceneDescription verMajor="1" verMinor="6"><Scene><Layers><Layer name="L"><ChildList>
+<Fixture name="Par A" uuid="1"><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,0}</Matrix><GDTFSpec>Acme@Par</GDTFSpec><GDTFMode>Std</GDTFMode><Addresses><Address break="0">513</Address></Addresses></Fixture>
+<Fixture name="Par B" uuid="2"><Matrix>{1,0,0}{0,1,0}{0,0,1}{4000,2000,0}</Matrix><GDTFSpec>Acme@Par.gdtf</GDTFSpec><GDTFMode>Std</GDTFMode><Addresses><Address break="0">1.7</Address></Addresses></Fixture>
+<Fixture name="Sin perfil" uuid="3"><GDTFSpec>Otro.gdtf</GDTFSpec><Addresses><Address>20</Address></Addresses></Fixture>
+</ChildList></Layer></Layers></Scene></GeneralSceneDescription>)";
+    auto mvr = fromMvr (zipOf ({ { "GeneralSceneDescription.xml", text (scene) }, { "Acme@Par.gdtf", gdtfZip } }));
+    CHECK (mvr.rig.size() == 2 && mvr.rig[0].u == 1 && mvr.rig[0].a == 1 && mvr.rig[1].u == 0 && mvr.rig[1].a == 7 && mvr.rig[0].ch == "DXRGBX");
+    CHECK (mvr.report.contains ("Sin perfil"));
+
+    juce::String asc = "IDENT 3:0\nPATCH 1 1<10@FL 2<11@FL\nCUE 1\nLABEL Inicio\nUP 2\nCHAN 1/50 2/FL\nCUE 2\nUP 0\nCHAN 2/H40\nENDDATA\n";
+    auto a = fromAscii (asc);
+    CHECK (a.rig.size() == 2 && a.rig[0].a == 10 && a.cues.size() == 2 && a.cues[0].name == "Inicio" && *a.cues[0].fadeMs == 2000);
+    CHECK (a.cues[0].frames[0][0][0] == 128 && a.cues[0].frames[0][1][0] == 255 && a.cues[1].frames[0][0][0] == 128 && a.cues[1].frames[0][1][0] == 64);
+    auto round = fromAscii (toAscii (a));
+    CHECK (round.cues.size() == 2 && round.cues[1].frames[0][1][0] == 64 && round.rig[0].a == 10);
+    CHECK (throws ([] { fromAscii ("hola"); }));
 }
 
 int main()
 {
-    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest();
+    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests();
     std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
     return failed ? 1 : 0;
 }

@@ -6,6 +6,15 @@ namespace gl
 using juce::String;
 using juce::var;
 
+int Timeline::blockAt (double ms) const
+{
+    int best = -1;
+    for (int i = 0; i < (int) blocks.size(); ++i)
+        if (blocks[(size_t) i].start <= ms && ms < blocks[(size_t) i].end() && (best < 0 || blocks[(size_t) i].start >= blocks[(size_t) best].start))
+            best = i;
+    return best;
+}
+
 juce::uint8 clamp (double n)
 {
     if (! std::isfinite (n)) return 0;
@@ -289,6 +298,23 @@ var toJson (const Project& p)
         }
         cues.add (var (o));
     }
+    juce::Array<var> shows;
+    for (auto& tl : p.shows)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", tl.name);
+        o->setProperty ("loop", tl.loop);
+        juce::Array<var> blocks;
+        for (auto& bl : tl.blocks)
+        {
+            auto* x = new juce::DynamicObject();
+            x->setProperty ("cue", bl.cue); x->setProperty ("start", bl.start); x->setProperty ("length", bl.length);
+            blocks.add (var (x));
+        }
+        o->setProperty ("blocks", blocks);
+        shows.add (var (o));
+    }
+    root->setProperty ("shows", shows);
     auto* b = new juce::DynamicObject();
     for (auto& [k, t] : p.bindings)
         b->setProperty (k, t.cue >= 0 ? var (t.cue) : var (t.action));
@@ -367,6 +393,22 @@ Project fromJson (const var& d)
         else if (num (v["end"]) != 0 || (bool) v["loop"]) throw Error (String::fromUTF8 ("Escena inválida"));
         p.cues.push_back (q);
     }
+    if (auto* shows = d["shows"].getArray())
+        for (auto& v : *shows)
+        {
+            Timeline tl;
+            tl.name = v["name"].toString();
+            tl.loop = (bool) v["loop"];
+            if (auto* blocks = v["blocks"].getArray())
+                for (auto& x : *blocks)
+                {
+                    Block bl;
+                    if (! isInt (x["cue"])) throw Error (String::fromUTF8 ("Show inválido"));
+                    bl.cue = (int) x["cue"]; bl.start = num (x["start"], -1); bl.length = num (x["length"], -1);
+                    tl.blocks.push_back (bl);
+                }
+            p.shows.push_back (tl);
+        }
     if (auto* b = d["bindings"].getDynamicObject())
         for (auto& prop : b->getProperties())
         {
@@ -409,6 +451,10 @@ void checkProject (const Project& d)
     }
     for (auto& [k, t] : d.bindings)
         if (t.cue >= (int) d.cues.size() || ! t.valid()) throw Error (String::fromUTF8 ("Asignación MIDI inválida: ") + k);
+    for (auto& tl : d.shows)
+        for (auto& b : tl.blocks)
+            if (b.cue < 0 || b.cue >= (int) d.cues.size() || ! std::isfinite (b.start) || b.start < 0 || ! std::isfinite (b.length) || b.length <= 0)
+                throw Error (String::fromUTF8 ("Show inválido: ") + tl.name);
 }
 
 // ---------------------------------------------------------------- QLC+

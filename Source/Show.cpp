@@ -7,6 +7,34 @@ using juce::String;
 void Show::tick (double t)
 {
     const juce::ScopedLock sl (lock);
+    if (playing >= 0 && playing < (int) shows.size())
+    {
+        auto& tl = shows[(size_t) playing];
+        double len = tl.length(), pos = t - showStart;
+        if (len <= 0) playing = -1;
+        else
+        {
+            if (pos >= len)
+            {
+                if (tl.loop) { showStart += len * std::floor (pos / len); pos = t - showStart; playBlock = -1; }
+                else { playing = -1; playBlock = -1; }
+            }
+            if (playing >= 0)
+            {
+                int b = tl.blockAt (pos);
+                if (b != playBlock)
+                {
+                    playBlock = b;
+                    if (b >= 0 && tl.blocks[(size_t) b].cue < (int) cues.size())
+                    {
+                        origin = now; active = tl.blocks[(size_t) b].cue;
+                        start = showStart + tl.blocks[(size_t) b].start;
+                    }
+                }
+            }
+        }
+    }
+    else playing = -1;
     const Cue* q = (active >= 0 && active < (int) cues.size()) ? &cues[(size_t) active] : nullptr;
     now = mix (q, t - start, bpm, origin, base);
 }
@@ -14,7 +42,75 @@ void Show::tick (double t)
 Levels Show::output()
 {
     const juce::ScopedLock sl (lock);
-    return levels (rig, now, black, master);
+    auto lv = levels (rig, now, black, master);
+    auto t = clockMs();
+    for (int u : inputMerge)
+    {
+        auto it = input.find (u);
+        if (it == input.end() || t - inputTime[u] > 2500) continue;
+        auto& dst = lv[u];
+        for (size_t k = 0; k < 512; ++k) dst[k] = black ? 0 : juce::jmax (dst[k], it->second[k]);
+    }
+    for (auto& [u, values] : desk)
+    {
+        bool any = false;
+        for (auto v : values) any = any || v >= 0;
+        if (! any) continue;
+        auto& dst = lv[u];
+        for (size_t k = 0; k < 512; ++k) if (values[k] >= 0) dst[k] = black ? 0 : (juce::uint8) values[k];
+    }
+    return lv;
+}
+
+void Show::setDesk (int u, int ch, int v)
+{
+    const juce::ScopedLock sl (lock);
+    if (ch < 0 || ch >= 512) return;
+    auto it = desk.find (u);
+    if (it == desk.end()) { std::array<int, 512> a; a.fill (-1); it = desk.emplace (u, a).first; }
+    it->second[(size_t) ch] = v < 0 ? -1 : juce::jlimit (0, 255, v);
+}
+
+void Show::releaseDesk (int u)
+{
+    const juce::ScopedLock sl (lock);
+    if (u < 0) desk.clear(); else desk.erase (u);
+}
+
+Frame Show::deskFrame()
+{
+    const juce::ScopedLock sl (lock);
+    Frame f = now;
+    for (size_t i = 0; i < rig.size() && i < f.size(); ++i)
+        if (auto it = desk.find (rig[i].u); it != desk.end())
+            for (int k = 0; k < rig[i].ch.length() && (size_t) k < f[i].size(); ++k)
+            {
+                int v = it->second[(size_t) (rig[i].a - 1 + k)];
+                if (v >= 0) f[i][(size_t) k] = (juce::uint8) v;
+            }
+    return f;
+}
+
+void Show::play (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) shows.size() || shows[(size_t) i].blocks.empty()) return;
+        playing = i; playBlock = -1; showStart = clockMs();
+    }
+    tick (clockMs());
+}
+
+void Show::stopShow()
+{
+    const juce::ScopedLock sl (lock);
+    playing = -1; playBlock = -1;
+}
+
+double Show::showTime()
+{
+    const juce::ScopedLock sl (lock);
+    return playing >= 0 ? clockMs() - showStart : 0;
 }
 
 Frame Show::snapshot()
@@ -27,8 +123,8 @@ void Show::load (const Project& p)
 {
     {
         const juce::ScopedLock sl (lock);
-        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm;
-        active = -1;
+        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows;
+        active = -1; playing = -1; desk.clear();
         base = zeros (rig); now = base; origin = base;
         sel.clear();
         for (int i = 0; i < (int) rig.size(); ++i) sel.insert (i);
@@ -40,7 +136,7 @@ Project Show::project()
 {
     const juce::ScopedLock sl (lock);
     Project p;
-    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm;
+    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows;
     return p;
 }
 
@@ -48,8 +144,8 @@ void Show::clear()
 {
     {
         const juce::ScopedLock sl (lock);
-        rig.clear(); cues.clear(); bindings.clear(); sel.clear();
-        active = -1; base.clear(); now.clear(); origin.clear();
+        rig.clear(); cues.clear(); bindings.clear(); sel.clear(); shows.clear(); desk.clear();
+        active = -1; playing = -1; base.clear(); now.clear(); origin.clear();
     }
     notify();
 }
@@ -141,16 +237,18 @@ void Show::setChannel (int i, int j, int v)
     notify();
 }
 
-void Show::go (int i)
+void Show::go (int i, bool fromShow)
 {
     const juce::ScopedLock sl (lock);
     if (i < 0 || i >= (int) cues.size()) return;
+    if (! fromShow) playing = -1;
     origin = now; active = i; start = clockMs();
 }
 
 void Show::stop()
 {
     const juce::ScopedLock sl (lock);
+    playing = -1;
     manual();
     base = zeros (rig);
 }
@@ -193,6 +291,13 @@ void Show::deleteActive()
         if (i < 0) return;
         manual();
         cues.erase (cues.begin() + i);
+        for (auto& tl : shows)
+        {
+            std::vector<Block> keep;
+            for (auto b : tl.blocks) { if (b.cue == i) continue; if (b.cue > i) --b.cue; keep.push_back (b); }
+            tl.blocks = keep;
+        }
+        playing = -1;
         for (auto it = bindings.begin(); it != bindings.end();)
         {
             if (it->second.cue == i) { it = bindings.erase (it); continue; }

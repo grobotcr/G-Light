@@ -1,6 +1,8 @@
 #pragma once
 #include "Dialogs.h"
 #include "Net.h"
+#include "Pages.h"
+#include "Web.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 
 namespace gl
@@ -68,6 +70,13 @@ private:
 
 class QlcRemote;
 
+class Page : public juce::Component
+{
+public:
+    std::function<void (juce::Graphics&)> onPaint;
+    void paint (juce::Graphics& g) override { if (onPaint) onPaint (g); }
+};
+
 class MainComponent : public juce::Component,
                       private juce::Timer,
                       private juce::MidiInputCallback,
@@ -97,14 +106,17 @@ private:
     void save (bool as);
     void exportScene();
     void patchDialog();
-    void qxfDialog();
+    void profileDialog (std::shared_ptr<Profile>);
+    void exportAscii();
     void wizardDialog();
-    void midiDialog();
     void learnDialog();
     void routesDialog();
-    void outputDialog();
-    void qlcMenu();
     void launchQlc();
+    void setPage (int);
+    void applyRouting (Routing, int count);
+    void applyWeb (bool on, int port, const juce::String& pin);
+    IOPage::State ioState();
+    void recordDesk();
     void captureArtNet();
     void recordScene();
     void deleteScene();
@@ -138,7 +150,9 @@ private:
     Theme theme;
     juce::ApplicationProperties props;
     juce::File currentFile;
-    bool dirty = false;
+    std::atomic<bool> dirty { false };
+    int page = 0, universes = 4;
+    Levels live;
     int lastActive = -2;
     size_t lastCueCount = 0;
     double lastTap = 0, lastSave = 0;
@@ -153,12 +167,20 @@ private:
     bool control = false;
 
     std::unique_ptr<juce::FileChooser> chooser;
-    std::atomic<bool> capturing { false };
+    std::atomic<bool> capturing { false }, captureThread { false };
 
     // Interfaz
     juce::Label logo, version;
-    juce::TextButton bNew { "Nuevo" }, bOpen { "Abrir" }, bSave { "Guardar" }, bPatch { "Patch +" }, bQxf { "Perfil QXF" },
-        bWizard { juce::String::fromUTF8 ("✦ Crear escenas") }, bMidi { "MIDI" }, bQlc { "QLC+" }, bOut { "Salida DMX" };
+    juce::TextButton bNew { "Nuevo" }, bOpen { "Abrir" }, bSave { "Guardar" }, bPatch { "Patch +" },
+        bWizard { juce::String::fromUTF8 ("✦ Crear escenas") };
+    juce::OwnedArray<juce::TextButton> tabs;
+    std::vector<juce::Component*> stageComps;
+    DeskPage deskPage { show, live };
+    ShowPage showPage { show };
+    MonitorPage monitorPage { show, live };
+    IOPage ioPage;
+    WebServer web { show };
+    juce::TooltipWindow tooltips { this, 500 };
     juce::Label listCap, inspectorCap, deckCap;
     juce::TextButton bAll { "Todas" }, bNone { "Ninguna" }, bRemove { juce::String::fromUTF8 ("Retirar selección") };
     FixtureList fixtures { show };

@@ -1,7 +1,7 @@
-G-LIGHT 1.0 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+G-LIGHT 1.1 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
 
 INSTALAR
-- Instalador: ejecutá G-Light-1.0.0-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.1.0-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -23,15 +23,34 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
 
+NOVEDADES 1.1
+- Pestañas: Escenario, Simple Desk, Shows, Universos y Entradas/Salidas.
+- Simple Desk: 32 faders por página para cada canal de cada universo. Un fader movido
+  queda fijo (verde) por encima de escenas y shows; doble clic lo libera. Podés grabar
+  el resultado como escena.
+- Shows: línea de tiempo con escenas una detrás de otra, reproducción, bucle y
+  asignación MIDI (Aprender MIDI > Show).
+- Universos: los 512 canales de cada universo en vivo, con la luz a la que pertenecen.
+- Entradas/Salidas: salida por universo (Art-Net, sACN o Enttec USB Pro), entrada
+  Art-Net mezclada, MIDI, control web y QLC+. Hasta 16 universos.
+- Control web: activalo en Entradas/Salidas y abrí la dirección que aparece en el
+  celular o la tablet (misma red Wi-Fi). Escenas, shows, master, Blackout y STOP.
+  Podés poner un PIN.
+- Abrir lee también: perfiles GDTF (.gdtf) y QXF (.qxf), patch MVR (.mvr) y escenas
+  USITT ASCII (.asc). Guardar > Exportar escenas como USITT ASCII.
+- Lightkey usa un formato cerrado: exportá MVR si tu versión lo permite y traé cada
+  escena con Capturar Art-Net.
+
 USO RÁPIDO
-1 PATCH: Patch + (perfil, universo desde 0, dirección desde 1) o Perfil QXF.
+1 PATCH: Patch + (perfil, universo desde 0, dirección desde 1), o Abrir un .qxf/.gdtf.
   X es un canal manual sin semántica. Contrastá cada modo con el manual.
 2 ESCENAS: seleccioná luces y usá Crear escenas, o Capturar escena.
-3 MIDI: elegí puertos y reloj. Aprender MIDI > destino > Esperar mensaje.
+3 MIDI: Entradas/Salidas > elegí puertos y reloj. Aprender MIDI > destino > Esperar mensaje.
   CC de botones se activa desde 64. Master usa CC.
-4 SALIDA DMX: usá una red de pruebas aislada. La salida arranca en blackout:
-  levantá Blackout para emitir. Antes de cerrar, STOP y verificá el estado físico.
-5 QLC+: menú QLC+ > Abrir QLC+ con servidor web, luego Conectar a la consola
+4 SALIDA DMX: Entradas/Salidas > elegí la salida de cada universo > Aplicar salidas.
+  Arranca en blackout: levantá Blackout para emitir. Antes de cerrar, STOP y
+  verificá el estado físico.
+5 QLC+: Entradas/Salidas > Abrir QLC+ con servidor web, luego Conectar a la consola
   virtual. Revisá los botones en solo lectura antes de habilitar el control.
   El control remoto de QLC+ y la salida propia son excluyentes.
 

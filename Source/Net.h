@@ -5,15 +5,24 @@
 
 namespace gl
 {
-struct OutputConfig
+enum class Out { off = 0, artnet, sacn, usb };
+
+// Configuración de entrada/salida de un universo (página Entradas/Salidas)
+struct UniverseIO
 {
-    enum Mode { off = 0, artnet, sacn, usb };
-    Mode mode = off;
-    juce::String ip;          // Art-Net unicast o sACN unicast (vacío = multicast)
+    int u = 0;
+    Out mode = Out::off;
+    juce::String ip;          // Art-Net / sACN unicast (vacío en sACN = multicast)
     juce::String port;        // COM3, /dev/ttyUSB0…
-    int usbUniverse = 0;
+    int net = -1;             // universo en la red; -1 = automático (Art-Net = u, sACN = u + 1)
+    bool input = false;       // mezclar Art-Net entrante (HTP)
+    int netUniverse() const { return net >= 0 ? net : (mode == Out::sacn ? u + 1 : u); }
     juce::String describe() const;
 };
+using Routing = std::vector<UniverseIO>;
+juce::var routingToVar (const Routing&);
+Routing routingFromVar (const juce::var&);
+juce::String routingCheck (const Routing&);   // vacío si es válida
 
 class Serial
 {
@@ -32,32 +41,56 @@ private:
 #endif
 };
 
+struct Capture { juce::String source, error; std::map<int, std::vector<juce::uint8>> frames; };
+
+// Escucha Art-Net (UDP 6454) para la entrada mezclada y para capturar escenas.
+class InputListener : private juce::Thread
+{
+public:
+    explicit InputListener (Show&);
+    ~InputListener() override;
+    bool ok() const { return bound; }
+    Capture capture (const std::map<int, int>& required, int timeoutMs);
+private:
+    void run() override;
+    Show& show;
+    juce::DatagramSocket socket { false };
+    bool bound = false;
+    juce::CriticalSection lock;
+    struct Seen { std::vector<juce::uint8> values; juce::String source; double time = 0; };
+    std::map<int, Seen> seen;
+};
+
 // Calcula el show y emite a ritmo fijo (40 Hz) en su propio hilo, aunque la ventana esté minimizada.
 class Engine : private juce::HighResolutionTimer
 {
 public:
     explicit Engine (Show&);
     ~Engine() override;
-    void setOutput (const OutputConfig&);
-    OutputConfig output();
-    bool emitting() { return output().mode != OutputConfig::off; }
-    juce::String problem();       // vacío si la salida está sana
+    void setRouting (const Routing&);
+    Routing routing();
+    bool emitting();
+    juce::String problem();       // vacío si las salidas están sanas
+    juce::String summary();
+    juce::String status (int u);
+    Capture capture (const std::map<int, int>& required, int timeoutMs = 5000);
+    bool listening();
     std::atomic<int> sentFrames { 0 };
 private:
     void hiResTimerCallback() override;
     void send (const Levels&);
     Show& show;
     juce::CriticalSection cfgLock;
-    OutputConfig cfg;
+    Routing io;
     std::unique_ptr<juce::DatagramSocket> udp;
-    Serial serial;
+    std::map<juce::String, std::unique_ptr<Serial>> serials;
+    std::map<juce::String, double> serialRetry;
+    std::unique_ptr<InputListener> listener;
     juce::uint8 seq = 1, cid[16] {};
-    juce::String lastError;
-    int failures = 0;
-    double lastSerialTry = 0;
+    std::map<int, juce::String> errors;
+    std::map<int, int> failures;
 };
 
-struct Capture { juce::String source, error; std::map<int, std::vector<juce::uint8>> frames; };
 Capture capture (const std::map<int, int>& required, int timeoutMs = 5000);
 
 // Mínimo HTTP y WebSocket para el servidor web local de QLC+.

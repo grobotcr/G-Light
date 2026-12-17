@@ -1,8 +1,9 @@
 # G-Light
 
-Controlador DMX nativo para Windows (C++ / JUCE). Patch de luminarias, asistente de escenas,
-mapa MIDI con reloj, salida Art-Net, sACN y Enttec DMX USB Pro, captura Art-Net,
-importación de workspaces QXW y perfiles QXF de QLC+, y control remoto de la consola virtual de QLC+.
+Controlador DMX nativo para Windows (C++ / JUCE). Patch de luminarias, asistente de escenas, Simple Desk,
+Show Manager, monitor de universos, salidas por universo (Art-Net, sACN, Enttec DMX USB Pro), entrada Art-Net,
+mapa MIDI con reloj, control web desde el celular, importación de QXW/QXF (QLC+), GDTF, MVR y USITT ASCII,
+y control remoto de la consola virtual de QLC+.
 
 ## Descargar
 
@@ -23,6 +24,9 @@ El ejecutable queda en `build/GLight_artefacts/Release/G-Light.exe` (runtime est
 
 ## Estructura
 
+- `Source/Formats.cpp` GDTF, MVR y USITT ASCII.
+- `Source/Web.*` control web.
+- `Source/Pages.*` Simple Desk, Shows, Universos y Entradas/Salidas.
 - `Source/Core.*` modelo, mezcla, protocolos, JSON, QXW/QXF y MIDI (sin interfaz, probado).
 - `Source/Show.*` estado en vivo compartido entre la interfaz y el motor.
 - `Source/Net.*` motor de salida a 40 Hz, puerto serie, captura y cliente QLC+.

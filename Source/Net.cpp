@@ -18,15 +18,59 @@ namespace gl
 {
 using juce::String;
 
-String OutputConfig::describe() const
+String UniverseIO::describe() const
 {
     switch (mode)
     {
-        case artnet: return "ART-NET " + ip;
-        case sacn: return "sACN " + (ip.isEmpty() ? String ("multicast") : ip);
-        case usb: return "USB " + port + String::fromUTF8 (" · U") + String (usbUniverse);
-        default: return String::fromUTF8 ("Simulación");
+        case Out::artnet: return "Art-Net " + ip;
+        case Out::sacn: return "sACN " + (ip.isEmpty() ? String ("multicast") : ip);
+        case Out::usb: return "USB " + port;
+        default: return {};
     }
+}
+
+juce::var routingToVar (const Routing& r)
+{
+    juce::Array<juce::var> a;
+    for (auto& x : r)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("u", x.u); o->setProperty ("mode", (int) x.mode); o->setProperty ("ip", x.ip);
+        o->setProperty ("port", x.port); o->setProperty ("net", x.net); o->setProperty ("input", x.input);
+        a.add (juce::var (o));
+    }
+    return a;
+}
+
+Routing routingFromVar (const juce::var& v)
+{
+    Routing r;
+    if (auto* a = v.getArray())
+        for (auto& x : *a)
+        {
+            UniverseIO io;
+            io.u = (int) x["u"]; io.mode = (Out) juce::jlimit (0, 3, (int) x["mode"]);
+            io.ip = x["ip"].toString(); io.port = x["port"].toString();
+            io.net = x.hasProperty ("net") ? (int) x["net"] : -1; io.input = (bool) x["input"];
+            if (io.u >= 0 && io.u < 64) r.push_back (io);
+        }
+    return r;
+}
+
+String routingCheck (const Routing& r)
+{
+    std::set<String> ports;
+    for (auto& x : r)
+    {
+        auto name = "Universo " + String (x.u + 1) + ": ";
+        if (x.mode == Out::artnet && ! validTarget (x.ip)) return name + String::fromUTF8 ("usá una IP privada del nodo (10.x, 2.x, 172.16–31.x o 192.168.x).");
+        if (x.mode == Out::sacn && x.ip.isNotEmpty() && ! validTarget (x.ip)) return name + String::fromUTF8 ("la IP de sACN debe ser privada, o dejala vacía para multicast.");
+        if (x.mode == Out::usb && (x.port.isEmpty() || x.port.startsWith ("("))) return name + String::fromUTF8 ("elegí el puerto COM de la interfaz.");
+        if (x.mode == Out::usb && ! ports.insert (x.port).second) return name + String::fromUTF8 ("ese puerto USB ya lo usa otro universo.");
+        if (x.mode == Out::sacn && (x.netUniverse() < 1 || x.netUniverse() > 63999)) return name + String::fromUTF8 ("universo sACN de 1 a 63999.");
+        if (x.mode == Out::artnet && (x.netUniverse() < 0 || x.netUniverse() > 32767)) return name + String::fromUTF8 ("universo Art-Net de 0 a 32767.");
+    }
+    return {};
 }
 
 // ---------------------------------------------------------------- Serie (Enttec DMX USB Pro)
@@ -105,6 +149,77 @@ juce::StringArray Serial::list()
 }
 #endif
 
+// ---------------------------------------------------------------- Entrada Art-Net
+InputListener::InputListener (Show& s) : Thread ("Art-Net in"), show (s)
+{
+    bound = socket.bindToPort (6454);
+    if (bound) startThread();
+}
+
+InputListener::~InputListener()
+{
+    signalThreadShouldExit();
+    socket.shutdown();
+    stopThread (2000);
+}
+
+void InputListener::run()
+{
+    juce::HeapBlock<char> buf (2048);
+    while (! threadShouldExit())
+    {
+        if (socket.waitUntilReady (true, 100) != 1) continue;
+        String ip;
+        int port = 0;
+        int n = socket.read (buf, 2048, false, ip, port);
+        int u;
+        std::vector<juce::uint8> values;
+        if (n <= 0 || ! artnetDecode (buf, (size_t) n, u, values)) continue;
+        auto t = Show::clockMs();
+        {
+            const juce::ScopedLock sl (lock);
+            seen[u] = { values, ip, t };
+        }
+        const juce::ScopedLock sl (show.lock);
+        if (show.inputMerge.count (u))
+        {
+            Universe x {};
+            std::copy (values.begin(), values.begin() + (long) juce::jmin<size_t> (512, values.size()), x.begin());
+            show.input[u] = x;
+            show.inputTime[u] = t;
+        }
+    }
+}
+
+Capture InputListener::capture (const std::map<int, int>& required, int timeoutMs)
+{
+    Capture r;
+    auto t0 = Show::clockMs();
+    while (Show::clockMs() - t0 < timeoutMs)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            String source;
+            bool all = true;
+            for (auto& [u, need] : required)
+            {
+                auto it = seen.find (u);
+                if (it == seen.end() || it->second.time < t0 || (int) it->second.values.size() < need || (source.isNotEmpty() && it->second.source != source)) { all = false; break; }
+                source = it->second.source;
+            }
+            if (all)
+            {
+                r.source = source;
+                for (auto& [u, need] : required) r.frames[u] = seen[u].values;
+                return r;
+            }
+        }
+        juce::Thread::sleep (50);
+    }
+    r.error = String::fromUTF8 ("Faltan datos Art-Net. Revisá universos, direcciones, firewall de Windows y que el otro programa envíe a esta PC.");
+    return r;
+}
+
 // ---------------------------------------------------------------- Motor
 Engine::Engine (Show& s) : show (s)
 {
@@ -113,77 +228,147 @@ Engine::Engine (Show& s) : show (s)
     startTimer (25);
 }
 
-Engine::~Engine() { stopTimer(); }
-
-void Engine::setOutput (const OutputConfig& c)
+Engine::~Engine()
 {
-    const juce::ScopedLock sl (cfgLock);
-    cfg = c;
-    udp.reset();
-    serial.close();
-    failures = 0; lastError = {};
-    if (c.mode == OutputConfig::artnet || c.mode == OutputConfig::sacn)
-    {
-        udp = std::make_unique<juce::DatagramSocket> (true);
-        udp->bindToPort (0);
-    }
-    if (c.mode == OutputConfig::usb && ! serial.open (c.port)) { failures = 99; lastError = "No se pudo abrir " + c.port; }
+    stopTimer();
+    listener.reset();
 }
 
-OutputConfig Engine::output()
+void Engine::setRouting (const Routing& r)
 {
     const juce::ScopedLock sl (cfgLock);
-    return cfg;
+    io = r;
+    errors.clear(); failures.clear();
+    bool net = false, input = false;
+    std::set<String> ports;
+    for (auto& x : io)
+    {
+        net = net || x.mode == Out::artnet || x.mode == Out::sacn;
+        input = input || x.input;
+        if (x.mode == Out::usb) ports.insert (x.port);
+    }
+    if (net && ! udp) { udp = std::make_unique<juce::DatagramSocket> (true); udp->bindToPort (0); }
+    if (! net) udp.reset();
+    for (auto it = serials.begin(); it != serials.end();)
+        it = ports.count (it->first) ? std::next (it) : serials.erase (it);
+    for (auto& p : ports)
+        if (! serials.count (p)) { serials[p] = std::make_unique<Serial>(); serials[p]->open (p); serialRetry[p] = Show::clockMs(); }
+    {
+        const juce::ScopedLock sl2 (show.lock);
+        show.inputMerge.clear();
+        for (auto& x : io) if (x.input) show.inputMerge.insert (x.u);
+    }
+    if (input && ! listener) listener = std::make_unique<InputListener> (show);
+    if (! input) listener.reset();
+    if (input && listener && ! listener->ok()) { errors[-1] = String::fromUTF8 ("Entrada Art-Net: el puerto UDP 6454 está ocupado"); failures[-1] = 99; }
+}
+
+Routing Engine::routing()
+{
+    const juce::ScopedLock sl (cfgLock);
+    return io;
+}
+
+bool Engine::emitting()
+{
+    const juce::ScopedLock sl (cfgLock);
+    for (auto& x : io) if (x.mode != Out::off) return true;
+    return false;
+}
+
+bool Engine::listening()
+{
+    const juce::ScopedLock sl (cfgLock);
+    return listener && listener->ok();
 }
 
 String Engine::problem()
 {
     const juce::ScopedLock sl (cfgLock);
-    return failures > 3 ? lastError : String();
+    for (auto& [u, n] : failures)
+        if (n > 3 && errors[u].isNotEmpty()) return errors[u];
+    return {};
+}
+
+String Engine::status (int u)
+{
+    const juce::ScopedLock sl (cfgLock);
+    for (auto& x : io)
+        if (x.u == u)
+        {
+            if (failures[u] > 3) return String::fromUTF8 ("⚠ ") + errors[u];
+            String t = x.mode != Out::off ? String::fromUTF8 ("● ") + x.describe() + " U" + String (x.netUniverse()) : String();
+            if (x.input) t << (t.isEmpty() ? "" : String::fromUTF8 (" · ")) << (listener && listener->ok() ? "entrada activa" : String::fromUTF8 ("⚠ entrada sin puerto 6454"));
+            return t;
+        }
+    return {};
+}
+
+String Engine::summary()
+{
+    const juce::ScopedLock sl (cfgLock);
+    juce::StringArray parts;
+    for (auto& x : io) if (x.mode != Out::off) parts.add ("U" + String (x.u + 1) + " " + x.describe());
+    if (parts.size() > 2) return String (parts.size()) + " universos en salida";
+    return parts.joinIntoString (String::fromUTF8 (" · "));
+}
+
+Capture Engine::capture (const std::map<int, int>& required, int timeoutMs)
+{
+    InputListener* l = nullptr;
+    {
+        const juce::ScopedLock sl (cfgLock);
+        if (listener && listener->ok()) l = listener.get();
+    }
+    return l ? l->capture (required, timeoutMs) : gl::capture (required, timeoutMs);
 }
 
 void Engine::hiResTimerCallback()
 {
     show.tick (Show::clockMs());
     const juce::ScopedLock sl (cfgLock);
-    if (cfg.mode != OutputConfig::off) send (show.output());
+    bool any = false;
+    for (auto& x : io) any = any || x.mode != Out::off;
+    if (any) send (show.output());
 }
 
 void Engine::send (const Levels& lv)
 {
-    bool ok = true;
-    if (cfg.mode == OutputConfig::artnet && udp)
+    for (auto& x : io)
     {
-        for (auto& [u, values] : lv)
+        if (x.mode == Out::off) continue;
+        Universe values {};
+        if (auto it = lv.find (x.u); it != lv.end()) values = it->second;
+        bool ok = true;
+        String err;
+        if (x.mode == Out::artnet && udp)
         {
-            auto p = artnetPacket (u, values, seq);
-            if (udp->write (cfg.ip, 6454, p.getData(), (int) p.getSize()) < 0) { ok = false; lastError = "Error de red hacia " + cfg.ip; }
+            auto p = artnetPacket (x.netUniverse(), values, seq);
+            if (udp->write (x.ip, 6454, p.getData(), (int) p.getSize()) < 0) { ok = false; err = "Error de red hacia " + x.ip; }
         }
-    }
-    else if (cfg.mode == OutputConfig::sacn && udp)
-    {
-        for (auto& [u, values] : lv)
+        else if (x.mode == Out::sacn && udp)
         {
-            int un = u + 1;
+            int un = x.netUniverse();
             auto p = sacnPacket (un, values, seq, cid, "G-Light");
-            auto dest = cfg.ip.isNotEmpty() ? cfg.ip : "239.255." + String (un >> 8) + "." + String (un & 255);
-            if (udp->write (dest, 5568, p.getData(), (int) p.getSize()) < 0) { ok = false; lastError = "Error de red sACN"; }
+            auto dest = x.ip.isNotEmpty() ? x.ip : "239.255." + String (un >> 8) + "." + String (un & 255);
+            if (udp->write (dest, 5568, p.getData(), (int) p.getSize()) < 0) { ok = false; err = "Error de red sACN"; }
         }
-    }
-    else if (cfg.mode == OutputConfig::usb)
-    {
-        if (! serial.isOpen())
+        else if (x.mode == Out::usb)
         {
-            auto t = Show::clockMs();
-            if (t - lastSerialTry > 2000) { lastSerialTry = t; serial.open (cfg.port); }
+            auto& s = serials[x.port];
+            if (! s) s = std::make_unique<Serial>();
+            if (! s->isOpen())
+            {
+                auto t = Show::clockMs();
+                if (t - serialRetry[x.port] > 2000) { serialRetry[x.port] = t; s->open (x.port); }
+            }
+            auto p = enttecProPacket (values);
+            if (! s->isOpen() || ! s->write (p.getData(), p.getSize())) { ok = false; err = "Interfaz USB desconectada (" + x.port + ")"; }
         }
-        Universe u {};
-        if (auto it = lv.find (cfg.usbUniverse); it != lv.end()) u = it->second;
-        auto p = enttecProPacket (u);
-        if (! serial.isOpen() || ! serial.write (p.getData(), p.getSize())) { ok = false; lastError = "Interfaz USB desconectada (" + cfg.port + ")"; }
+        if (ok) { failures[x.u] = 0; errors[x.u] = {}; }
+        else { ++failures[x.u]; errors[x.u] = "U" + String (x.u + 1) + ": " + err; }
     }
-    if (ok) { failures = 0; lastError = {}; ++sentFrames; }
-    else ++failures;
+    ++sentFrames;
     if (++seq == 0) seq = 1;
 }
 

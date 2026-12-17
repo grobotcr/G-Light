@@ -319,9 +319,19 @@ MainComponent::MainComponent()
     logLabel.setJustificationType (Justification::centredRight);
     signal.setJustificationType (Justification::centredRight);
 
-    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bQxf, &bWizard, &bMidi, &bQlc, &bOut, &bAll, &bNone, &bRemove, &bTap,
+    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bWizard, &bAll, &bNone, &bRemove, &bTap,
                      &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &bBlack, &bStop })
         addAndMakeVisible (b);
+    int tabIndex = 0;
+    for (auto name : { "Escenario", "Simple Desk", "Shows", "Universos", "Entradas/Salidas" })
+    {
+        auto* t = tabs.add (new TextButton (name));
+        t->setClickingTogglesState (false);
+        t->onClick = [this, tabIndex] { setPage (tabIndex); };
+        addAndMakeVisible (t);
+        ++tabIndex;
+    }
+    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &monitorPage, &ioPage }) addChildComponent (c);
     bWizard.setColour (TextButton::textColourOffId, ui::lime);
     bStop.setColour (TextButton::buttonColourId, Colour (0xff4a2424));
     bBlack.setClickingTogglesState (false);
@@ -384,16 +394,31 @@ MainComponent::MainComponent()
         m.addItem (1, "Guardar", true);
         m.addItem (2, u8 ("Guardar como…"));
         m.addItem (3, u8 ("Guardar escena activa…"));
+        m.addSeparator();
+        m.addItem (4, u8 ("Exportar escenas como USITT ASCII…"));
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&bSave), [this] (int r) {
-            if (r == 1) save (false); else if (r == 2) save (true); else if (r == 3) exportScene();
+            if (r == 1) save (false); else if (r == 2) save (true); else if (r == 3) exportScene(); else if (r == 4) exportAscii();
         });
     };
     bPatch.onClick = [this] { patchDialog(); };
-    bQxf.onClick = [this] { qxfDialog(); };
     bWizard.onClick = [this] { wizardDialog(); };
-    bMidi.onClick = [this] { midiDialog(); };
-    bQlc.onClick = [this] { qlcMenu(); };
-    bOut.onClick = [this] { outputDialog(); };
+    stageComps = { &listCap, &inspectorCap, &deckCap, &title, &song, &hint, &hex, &intensityLabel, &bAll, &bNone, &bRemove, &fixtures,
+                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView };
+    deskPage.onRecord = [this] { recordDesk(); };
+    showPage.onChange = [this] { dirty = true; };
+    ioPage.onRouting = [this] (Routing r, int n) { applyRouting (r, n); };
+    ioPage.onMidi = [this] (StringArray ids, String clockId) {
+        midiPorts = ids;
+        mapper.clockPort = clockId;
+        mapper.clock.clear();
+        settings().setValue ("midiPorts", ids.joinIntoString ("\n"));
+        settings().setValue ("clockPort", clockId);
+        openMidiPorts();
+        log (u8 ("MIDI aplicado · ") + String ((int) inputs.size()) + " entradas");
+    };
+    ioPage.onWeb = [this] (bool on, int port, String pin) { applyWeb (on, port, pin); ioPage.load (ioState()); };
+    ioPage.onLaunchQlc = [this] { launchQlc(); };
+    ioPage.onToggleQlc = [this] { if (qlc) disconnectQlc(); else connectQlc(); ioPage.load (ioState()); };
     bAll.onClick = [this] { show.sel.clear(); for (int i = 0; i < (int) show.rig.size(); ++i) show.sel.insert (i); selectionChanged(); };
     bNone.onClick = [this] { show.sel.clear(); selectionChanged(); };
     bRemove.onClick = [this] { removeFixtures(); };
@@ -447,8 +472,14 @@ MainComponent::MainComponent()
     mapper.clockPort = settings().getValue ("clockPort");
     openMidiPorts();
     midiWatch = MidiDeviceListConnection::make ([this] { openMidiPorts(); });
+    universes = jlimit (1, 16, settings().getIntValue ("universes", 4));
+    if (settings().getBoolValue ("web", false)) applyWeb (true, settings().getIntValue ("webPort", 8080), settings().getValue ("webPin"));
+    web.onAction = [this] { dirty = true; };
+    if (! routingFromVar (JSON::parse (settings().getValue ("io"))).empty())
+        log (u8 ("Salidas DMX apagadas · activalas en Entradas/Salidas"));
 
     setWantsKeyboardFocus (true);
+    setPage (0);
     selectionChanged();
     refreshDeck();
     setSize (1280, 760);
@@ -458,10 +489,12 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    while (captureThread) Thread::sleep (20);
+    web.stop();
     qlc.reset();
     inputs.clear();
     saveAutosave();
-    engine.setOutput ({});
+    engine.setRouting ({});
     LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
 
@@ -492,26 +525,53 @@ void MainComponent::paint (Graphics& g)
     g.setColour (ui::line);
     g.drawHorizontalLine (52, 0, (float) getWidth());
     g.drawHorizontalLine (getHeight() - 54, 0, (float) getWidth());
-    for (auto* c : { (Component*) &fixtures, (Component*) &channelView })
-        ignoreUnused (c);
-    g.setColour (ui::panel);
-    g.fillRect (listCap.getBounds().getUnion (bRemove.getBounds()).expanded (10, 8));
-    g.fillRect (inspectorCap.getBounds().getUnion (bRecord.getBounds()).expanded (10, 8));
-    g.fillRect (deckCap.getBounds().getUnion (deckView.getBounds()).expanded (10, 6));
+    if (page == 0)
+    {
+        g.setColour (ui::panel);
+        g.fillRect (listCap.getBounds().getUnion (bRemove.getBounds()).expanded (10, 8));
+        g.fillRect (inspectorCap.getBounds().getUnion (bRecord.getBounds()).expanded (10, 8));
+        g.fillRect (deckCap.getBounds().getUnion (deckView.getBounds()).expanded (10, 6));
+    }
     if (remotePanel.isVisible()) { g.setColour (Colour (0xff1a2216)); g.fillRect (remotePanel.getBounds()); }
+}
+
+void MainComponent::setPage (int p)
+{
+    page = jlimit (0, 4, p);
+    for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState (i == page, dontSendNotification);
+    for (auto* c : stageComps) c->setVisible (page == 0);
+    deskPage.setVisible (page == 1);
+    showPage.setVisible (page == 2);
+    monitorPage.setVisible (page == 3);
+    ioPage.setVisible (page == 4);
+    if (page == 1) deskPage.refresh (universes);
+    if (page == 2) showPage.refresh();
+    if (page == 3) monitorPage.refresh (universes);
+    if (page == 4) ioPage.load (ioState());
+    resized();
+    repaint();
 }
 
 void MainComponent::resized()
 {
     auto r = getLocalBounds();
     auto head = r.removeFromTop (52).reduced (12, 9);
-    logo.setBounds (head.removeFromLeft (122));
-    version.setBounds (head.removeFromRight (110));
-    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bQxf, &bWizard, &bMidi, &bQlc, &bOut })
+    bool narrow = getWidth() < 1280;
+    logo.setBounds (head.removeFromLeft (narrow ? 96 : 122));
+    version.setVisible (! narrow);
+    if (! narrow) version.setBounds (head.removeFromRight (100));
+    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bWizard })
     {
-        int w = jlimit (62, 130, b->getBestWidthForHeight (34) + 14);
+        int w = jlimit (58, 130, b->getBestWidthForHeight (34) + (narrow ? 8 : 14));
         b->setBounds (head.removeFromLeft (w));
-        head.removeFromLeft (6);
+        head.removeFromLeft (5);
+    }
+    head.removeFromLeft (narrow ? 8 : 18);
+    for (auto* t : tabs)
+    {
+        int w = jlimit (64, 150, t->getBestWidthForHeight (34) + (narrow ? 8 : 16));
+        t->setBounds (head.removeFromLeft (w));
+        head.removeFromLeft (3);
     }
     if (remotePanel.isVisible())
     {
@@ -519,13 +579,17 @@ void MainComponent::resized()
         layoutRemote();
     }
     auto foot = r.removeFromBottom (54).reduced (12, 10);
-    status.setBounds (foot.removeFromLeft (260));
     bStop.setBounds (foot.removeFromRight (96)); foot.removeFromRight (8);
     bBlack.setBounds (foot.removeFromRight (104)); foot.removeFromRight (12);
     percent.setBounds (foot.removeFromRight (46));
-    master.setBounds (foot.removeFromRight (jmin (260, foot.getWidth() / 3)));
+    master.setBounds (foot.removeFromRight (jmin (240, foot.getWidth() / 4)));
     masterLabel.setBounds (foot.removeFromRight (56));
-    signal.setBounds (foot);
+    signal.setBounds (foot.removeFromRight (120));
+    status.setBounds (foot.removeFromLeft (jmin (330, foot.getWidth() / 2)));
+    logLabel.setBounds (foot);
+
+    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &monitorPage, &ioPage }) c->setBounds (r);
+    if (page != 0) return;
 
     r.reduce (10, 8);
     auto deckArea = r.removeFromBottom (jlimit (170, 260, r.getHeight() / 3));
@@ -559,9 +623,7 @@ void MainComponent::resized()
     top.removeFromRight (6);
     bpm.setBounds (top.removeFromRight (150));
     song.setBounds (top);
-    auto bottom = r.removeFromBottom (24);
-    hint.setBounds (bottom.removeFromLeft (bottom.getWidth() / 2));
-    logLabel.setBounds (bottom);
+    hint.setBounds (r.removeFromBottom (24));
     stage.setBounds (r.reduced (0, 4));
 
     inspectorCap.setBounds (right.removeFromTop (22));
@@ -650,25 +712,39 @@ void MainComponent::edited()
 
 void MainComponent::timerCallback()
 {
-    stage.repaint();
-    if (show.active != lastActive || show.cues.size() != lastCueCount) refreshDeck();
-    song.setText (String ((int) show.rig.size()) + u8 (" FX  ·  ") + String ((int) [this] { std::set<int> u; for (auto& f : show.rig) u.insert (f.u); return u.size(); }()) + " U", dontSendNotification);
-    auto cfg = engine.output();
+    live = show.output();
+    if (page == 0)
+    {
+        stage.repaint();
+        if (show.active != lastActive || show.cues.size() != lastCueCount) refreshDeck();
+        std::set<int> used;
+        for (auto& f : show.rig) used.insert (f.u);
+        song.setText (String ((int) show.rig.size()) + u8 (" FX  ·  ") + String ((int) used.size()) + " U", dontSendNotification);
+        if (! channelSliders.isEmpty() && show.sel.size() == 1)
+        {
+            int i = *show.sel.begin();
+            Frame now = show.snapshot();
+            for (int j = 0; j < channelSliders.size(); ++j)
+                if (! channelSliders[j]->isMouseButtonDown() && (size_t) i < now.size() && (size_t) j < now[(size_t) i].size())
+                    channelSliders[j]->setValue (now[(size_t) i][(size_t) j], dontSendNotification);
+        }
+    }
+    else if (page == 1) deskPage.refresh (universes);
+    else if (page == 2) showPage.refresh();
+    else if (page == 3) monitorPage.refresh (universes);
+    else if (page == 4) ioPage.statusFor ([this] (int u) { return engine.status (u); });
+
     auto problem = engine.problem();
     if (problem.isNotEmpty()) { status.setText (u8 ("⚠ ") + problem, dontSendNotification); status.setColour (Label::textColourId, ui::red); }
-    else if (cfg.mode != OutputConfig::off) { status.setText (u8 ("● ") + cfg.describe(), dontSendNotification); status.setColour (Label::textColourId, ui::lime); }
-    else { status.setText (u8 ("● Simulación"), dontSendNotification); status.setColour (Label::textColourId, ui::dim); }
-    bBlack.setToggleState (show.black, dontSendNotification);
-    bOut.setToggleState (cfg.mode != OutputConfig::off, dontSendNotification);
+    else if (engine.emitting()) { status.setText (u8 ("● ") + engine.summary(), dontSendNotification); status.setColour (Label::textColourId, ui::lime); }
+    else status.setText ({}, dontSendNotification);
 
-    if (! channelSliders.isEmpty() && show.sel.size() == 1)
-    {
-        int i = *show.sel.begin();
-        Frame now = show.snapshot();
-        for (int j = 0; j < channelSliders.size(); ++j)
-            if (! channelSliders[j]->isMouseButtonDown() && (size_t) i < now.size() && (size_t) j < now[(size_t) i].size())
-                channelSliders[j]->setValue (now[(size_t) i][(size_t) j], dontSendNotification);
-    }
+    double m, b;
+    bool black;
+    { const ScopedLock sl (show.lock); m = show.master; b = show.bpm; black = show.black; }
+    if (! master.isMouseButtonDown() && std::abs (master.getValue() - m) > 0.5) master.setValue (m, sendNotificationSync);
+    if (std::abs (bpm.getValue() - b) > 0.5) bpm.setValue (b, dontSendNotification);
+    bBlack.setToggleState (black, dontSendNotification);
     if (dirty && Time::getMillisecondCounterHiRes() - lastSave > 2000) saveAutosave();
 }
 
@@ -700,6 +776,13 @@ void MainComponent::fire (const Target& t)
     else if (t.action == "bo") toggleBlackout();
     else if (t.action == "stop") bStop.triggerClick();
     else if (t.action == "tap") tap();
+    else if (t.action.startsWith ("show:"))
+    {
+        int i = t.action.substring (5).getIntValue();
+        bool on;
+        { const ScopedLock sl (show.lock); on = show.playing == i; }
+        if (on) show.stopShow(); else show.play (i);
+    }
     else if (t.action.startsWith ("qlc:")) remoteTrigger (t.action);
 }
 
@@ -734,9 +817,9 @@ void MainComponent::newProject()
 
 void MainComponent::openFile()
 {
-    chooser = std::make_unique<FileChooser> ("Abrir proyecto G-Light, escena o workspace QLC+",
+    chooser = std::make_unique<FileChooser> (u8 ("Abrir proyecto, escena, perfil o archivo de otro programa"),
                                              currentFile.existsAsFile() ? currentFile.getParentDirectory() : File::getSpecialLocation (File::userDocumentsDirectory),
-                                             "*.json;*.glscene;*.qxw");
+                                             "*.json;*.glscene;*.qxw;*.qxf;*.gdtf;*.mvr;*.asc;*.txt;*.lightkeyproj");
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
         auto f = fc.getResult();
         if (f.existsAsFile()) openPath (f);
@@ -746,11 +829,26 @@ void MainComponent::openFile()
 void MainComponent::openPath (const File& file)
 {
     Project p;
+    auto ext = file.getFileExtension().toLowerCase();
     try
     {
-        auto raw = file.loadFileAsString();
-        if (raw.trimStart().startsWith ("<")) p = fromQLC (raw);
-        else p = fromJson (JSON::parse (raw));
+        if (ext == ".lightkeyproj" || file.isDirectory())
+            return info ("Lightkey", u8 ("Lightkey guarda sus proyectos en un formato cerrado que no está documentado, así que no se puede leer directamente.\n\n"
+                                         "Para traer tu trabajo: (1) exportá el patch como MVR si tu versión lo permite y abrilo aquí; "
+                                         "(2) para cada escena, enviá Art-Net desde Lightkey a esta PC y usá «Capturar Art-Net» en el Escenario."));
+        if (ext == ".qxf") return profileDialog (std::make_shared<Profile> (parseQxf (file.loadFileAsString())));
+        juce::MemoryBlock bytes;
+        file.loadFileAsData (bytes);
+        if (ext == ".gdtf") return profileDialog (std::make_shared<Profile> (parseGdtf (bytes)));
+        if (ext == ".mvr") p = fromMvr (bytes);
+        else
+        {
+            auto raw = file.loadFileAsString();
+            auto lead = raw.trimStart();
+            if (lead.startsWith ("<")) p = fromQLC (raw);
+            else if (lead.startsWith ("{")) p = fromJson (JSON::parse (raw));
+            else p = fromAscii (raw);
+        }
     }
     catch (const Error& e) { return info ("No se pudo abrir", e.text()); }
 
@@ -816,6 +914,20 @@ void MainComponent::exportScene()
                           });
 }
 
+void MainComponent::exportAscii()
+{
+    if (show.cues.empty()) return info ("USITT ASCII", u8 ("No hay escenas para exportar."));
+    chooser = std::make_unique<FileChooser> ("Exportar USITT ASCII", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("G-Light.asc"), "*.asc");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const FileChooser& fc) {
+                              auto f = fc.getResult();
+                              if (f == File()) return;
+                              if (! f.hasFileExtension ("asc")) f = f.withFileExtension ("asc");
+                              if (f.replaceWithText (toAscii (show.project()), false, false, "\r\n"))
+                                  log (u8 ("Exportado ") + f.getFileName() + u8 (" · primer paso de cada escena, canal = dirección DMX"));
+                          });
+}
+
 // ---------------------------------------------------------------- Patch
 void MainComponent::patchDialog()
 {
@@ -841,52 +953,44 @@ void MainComponent::patchDialog()
           });
 }
 
-void MainComponent::qxfDialog()
+void MainComponent::profileDialog (std::shared_ptr<Profile> profile)
 {
     if (locked()) return;
-    chooser = std::make_unique<FileChooser> ("Perfil QLC+ (QXF)", File::getSpecialLocation (File::userDocumentsDirectory), "*.qxf");
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
-        auto file = fc.getResult();
-        if (! file.existsAsFile()) return;
-        auto profile = std::make_shared<QxfProfile>();
-        try { *profile = parseQxf (file.loadFileAsString()); }
-        catch (const Error& e) { return info ("Perfil QXF", e.text()); }
-        StringArray modes;
-        for (auto& m : profile->modes) modes.add (m.name);
-        auto describe = [profile] (int i) {
-            auto& m = profile->modes[(size_t) jlimit (0, (int) profile->modes.size() - 1, i)];
-            String s = profile->name + "\n";
-            for (int k = 0; k < m.channels.size(); ++k) s << (k + 1) << " " << m.channels[k] << (k + 1 < m.channels.size() ? u8 (" · ") : "");
-            return s + u8 ("\nX es manual y parte de cero. Verificá obturador, movimiento y funciones especiales.");
-        };
-        form ("Importar perfil QXF", describe (0),
-              { { "mode", "Modo", modes[0], modes }, { "order", u8 ("Orden confirmado · D RGB W o X"), profile->modes[0].order, {} },
-                { "u", "Universo", "0", {} }, { "a", u8 ("Dirección"), String (show.nextAddress (0)), {} }, { "n", "Cantidad", "1", {} } },
-              { u8 ("Añadir modo revisado"), "Cancelar" },
-              [this, profile] (int r, const Values& v) {
-                  if (r != 1) return;
-                  int idx = modesIndex (*profile, v.at ("mode"));
-                  auto& m = profile->modes[(size_t) idx];
-                  int u, a, n;
-                  auto order = v.at ("order").toUpperCase().removeCharacters (" ");
-                  if (! m.contiguous) return info ("Perfil QXF", u8 ("Ese modo tiene canales salteados; no se puede añadir."));
-                  if (order.length() != m.channels.size() || ! parseInt (v.at ("u"), u, 0, 32767) || ! parseInt (v.at ("a"), a, 1, 512) || ! parseInt (v.at ("n"), n, 1, 128))
-                      return info ("Perfil QXF", u8 ("Revisá orden y cantidad."));
-                  try { show.add (profile->name, order, u, a, n); }
-                  catch (const Error& e) { return info ("Perfil QXF", e.text()); }
-                  selectionChanged(); refreshDeck(); edited();
-              },
-              {},
-              [profile, describe] (AlertWindow& w) {
-                  auto* combo = w.getComboBoxComponent ("mode");
-                  auto* order = w.getTextEditor ("order");
-                  combo->onChange = [&w, combo, order, profile, describe] {
-                      int i = jmax (0, combo->getSelectedItemIndex());
-                      order->setText (profile->modes[(size_t) i].order);
-                      w.setMessage (describe (i));
-                  };
-              });
-    });
+    StringArray modes;
+    for (auto& m : profile->modes) modes.add (m.name);
+    auto describe = [profile] (int i) {
+        auto& m = profile->modes[(size_t) jlimit (0, (int) profile->modes.size() - 1, i)];
+        String s = profile->name + "\n";
+        for (int k = 0; k < m.channels.size(); ++k) s << (k + 1) << " " << m.channels[k] << (k + 1 < m.channels.size() ? u8 (" · ") : "");
+        return s + u8 ("\nX es manual y parte de cero. Verificá obturador, movimiento y funciones especiales.");
+    };
+    form ("Importar perfil", describe (0),
+          { { "mode", "Modo", modes[0], modes }, { "order", u8 ("Orden confirmado · D RGB W o X"), profile->modes[0].order, {} },
+            { "u", "Universo (desde 0)", "0", {} }, { "a", u8 ("Dirección"), String (show.nextAddress (0)), {} }, { "n", "Cantidad", "1", {} } },
+          { u8 ("Añadir modo revisado"), "Cancelar" },
+          [this, profile] (int r, const Values& v) {
+              if (r != 1) return;
+              int idx = modesIndex (*profile, v.at ("mode"));
+              auto& m = profile->modes[(size_t) idx];
+              int u, a, n;
+              auto order = v.at ("order").toUpperCase().removeCharacters (" ");
+              if (! m.contiguous) return info ("Perfil", u8 ("Ese modo tiene canales salteados; no se puede añadir."));
+              if (order.length() != m.channels.size() || ! parseInt (v.at ("u"), u, 0, 32767) || ! parseInt (v.at ("a"), a, 1, 512) || ! parseInt (v.at ("n"), n, 1, 128))
+                  return info ("Perfil", u8 ("Revisá orden y cantidad."));
+              try { show.add (profile->name, order, u, a, n); }
+              catch (const Error& e) { return info ("Perfil", e.text()); }
+              selectionChanged(); refreshDeck(); edited();
+          },
+          {},
+          [profile, describe] (AlertWindow& w) {
+              auto* combo = w.getComboBoxComponent ("mode");
+              auto* order = w.getTextEditor ("order");
+              combo->onChange = [&w, combo, order, profile, describe] {
+                  int i = jmax (0, combo->getSelectedItemIndex());
+                  order->setText (profile->modes[(size_t) i].order);
+                  w.setMessage (describe (i));
+              };
+          });
 }
 
 int modesIndex (const QxfProfile& p, const String& name)
@@ -944,16 +1048,18 @@ void MainComponent::deleteScene()
 void MainComponent::captureArtNet()
 {
     if (capturing) return;
-    if (engine.emitting() || control || show.rig.empty())
-        return info ("Capturar Art-Net", u8 ("Desactivá las salidas y prepará el patch primero."));
+    if (control || show.rig.empty())
+        return info ("Capturar Art-Net", u8 ("Prepará el patch y desactivá el control de QLC+ primero."));
     std::map<int, int> required;
     for (auto& f : show.rig) required[f.u] = jmax (required[f.u], f.a + f.ch.length() - 1);
     auto rig = show.rig;
     capturing = true;
     bListen.setButtonText (u8 ("Escuchando 5 s…"));
     bListen.setEnabled (false);
-    Thread::launch ([sp = Component::SafePointer<MainComponent> (this), required, rig] {
-        auto result = capture (required);
+    captureThread = true;
+    Thread::launch ([sp = Component::SafePointer<MainComponent> (this), eng = &engine, flag = &captureThread, required, rig] {
+        auto result = eng->capture (required);
+        *flag = false;
         MessageManager::callAsync ([sp, result, rig] {
             if (sp == nullptr) return;
             auto& self = *sp;
@@ -961,7 +1067,7 @@ void MainComponent::captureArtNet()
             self.bListen.setButtonText ("Capturar Art-Net");
             self.bListen.setEnabled (true);
             if (result.error.isNotEmpty()) return info ("Capturar Art-Net", result.error);
-            if (! self.show.samePatch (rig) || self.engine.emitting() || self.control)
+            if (! self.show.samePatch (rig) || self.control)
                 return info ("Capturar Art-Net", u8 ("Cambió la configuración. Repetí la captura."));
             form ("Capturar Art-Net", "Fuente " + result.source + u8 (" · se guarda en el banco sin activar."),
                   { { "name", "Nombre", "Captura " + String ((int) self.show.cues.size() + 1), {} } }, { "Guardar", "Cancelar" },
@@ -984,68 +1090,6 @@ void MainComponent::captureArtNet()
 }
 
 // ---------------------------------------------------------------- MIDI
-struct MidiPicker : public Component
-{
-    MidiPicker (const StringArray& selected, const String& clockPort)
-    {
-        devices = MidiInput::getAvailableDevices();
-        clock.addItem ("Tempo manual", 1);
-        for (int i = 0; i < devices.size(); ++i)
-        {
-            auto* t = toggles.add (new ToggleButton (devices[i].name));
-            t->setToggleState (selected.contains (devices[i].identifier), dontSendNotification);
-            addAndMakeVisible (t);
-            clock.addItem (devices[i].name, i + 2);
-            if (devices[i].identifier == clockPort) clock.setSelectedId (i + 2, dontSendNotification);
-        }
-        if (clock.getSelectedId() == 0) clock.setSelectedId (1, dontSendNotification);
-        label.setText ("Fuente de reloj (BPM)", dontSendNotification);
-        empty.setText (u8 ("No hay entradas MIDI. Conectá el controlador o abrí GLoop/rtpMIDI y volvé a abrir este diálogo."), dontSendNotification);
-        empty.setVisible (devices.isEmpty());
-        addAndMakeVisible (empty);
-        addAndMakeVisible (label);
-        addAndMakeVisible (clock);
-        setSize (420, jmax (1, devices.size()) * 28 + 70);
-    }
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        if (devices.isEmpty()) empty.setBounds (r.removeFromTop (28));
-        for (auto* t : toggles) t->setBounds (r.removeFromTop (28));
-        r.removeFromTop (8);
-        label.setBounds (r.removeFromTop (20));
-        clock.setBounds (r.removeFromTop (28));
-    }
-    Array<MidiDeviceInfo> devices;
-    OwnedArray<ToggleButton> toggles;
-    ComboBox clock;
-    Label label, empty;
-};
-
-void MainComponent::midiDialog()
-{
-    auto picker = std::make_shared<MidiPicker> (midiPorts, mapper.clockPort);
-    form ("Entradas MIDI", u8 ("Elegí uno o varios puertos. Comparten el mismo mapa; usá canales distintos para separar controladores. La selección se recuerda y se reconecta sola."),
-          {}, { "Aplicar", "Cancelar" },
-          [this, picker] (int r, const Values&) {
-              if (r != 1) return;
-              StringArray ids;
-              for (int i = 0; i < picker->devices.size(); ++i)
-                  if (picker->toggles[i]->getToggleState()) ids.add (picker->devices[i].identifier);
-              int c = picker->clock.getSelectedId();
-              String clockId = c >= 2 ? picker->devices[c - 2].identifier : String();
-              if (clockId.isNotEmpty() && ! ids.contains (clockId))
-                  return info ("MIDI", u8 ("Seleccioná también el puerto de reloj en la lista de entradas."));
-              midiPorts = ids;
-              mapper.clockPort = clockId;
-              mapper.clock.clear();
-              settings().setValue ("midiPorts", ids.joinIntoString ("\n"));
-              settings().setValue ("clockPort", clockId);
-              openMidiPorts();
-          },
-          picker);
-}
-
 void MainComponent::openMidiPorts()
 {
     inputs.clear();
@@ -1057,7 +1101,6 @@ void MainComponent::openMidiPorts()
                 in->start();
                 inputs.push_back (std::move (in));
             }
-    bMidi.setButtonText (inputs.empty() ? String ("MIDI") : u8 ("MIDI · ") + String ((int) inputs.size()));
 }
 
 void MainComponent::handleIncomingMidiMessage (MidiInput* source, const MidiMessage& m)
@@ -1083,6 +1126,11 @@ static String targetName (const Show& show, const std::vector<QlcWidget>& widget
     if (t.action == "bo") return "Blackout";
     if (t.action == "stop") return "STOP";
     if (t.action == "tap") return "Tap";
+    if (t.action.startsWith ("show:"))
+    {
+        int i = t.action.substring (5).getIntValue();
+        return u8 ("Show ▶/■ · ") + (i < (int) show.shows.size() ? show.shows[(size_t) i].name : String (i + 1));
+    }
     for (auto& w : widgets) if (w.key == t.action) return u8 ("QLC+ · ") + w.caption;
     return t.action.startsWith ("qlc:") ? u8 ("QLC+ (sin conectar)") : t.action;
 }
@@ -1092,6 +1140,7 @@ void MainComponent::learnDialog()
     auto targets = std::make_shared<std::vector<Target>>();
     for (int i = 0; i < (int) show.cues.size(); ++i) targets->push_back ({ i, {} });
     for (auto a : { "master", "bo", "stop", "tap" }) targets->push_back ({ -1, a });
+    for (int i = 0; i < (int) show.shows.size(); ++i) targets->push_back ({ -1, "show:" + String (i) });
     for (auto& w : widgets) targets->push_back ({ -1, w.key });
     StringArray names;
     for (size_t i = 0; i < targets->size(); ++i) names.add (String ((int) i + 1).paddedLeft ('0', 2) + u8 (" · ") + targetName (show, widgets, (*targets)[i]));
@@ -1146,61 +1195,66 @@ void MainComponent::routesDialog()
 }
 
 // ---------------------------------------------------------------- Salida
-void MainComponent::outputDialog()
+void MainComponent::applyRouting (Routing r, int count)
 {
-    if (control) return info (u8 ("Salida DMX"), u8 ("Desactivá el control de QLC+ primero. El control remoto y la salida propia son excluyentes."));
-    auto cfg = engine.output();
-    StringArray modes { u8 ("Simulación (sin salida)"), "Art-Net (unicast)", "sACN / E1.31", "Enttec DMX USB Pro" };
-    auto ports = Serial::list();
-    if (ports.isEmpty()) ports.add (u8 ("(no se encontró ningún puerto COM)"));
-    auto savedMode = cfg.mode != OutputConfig::off ? (int) cfg.mode : settings().getIntValue ("outMode", 0);
-    form (u8 ("Salida DMX"),
-          u8 ("Art-Net: UDP 6454 a la IP privada del nodo, universos desde 0.\nsACN: universo G-Light 0 = sACN 1. Dejá la IP vacía para multicast.\n"
-              "USB: Enttec DMX USB Pro u otra interfaz compatible (un universo).\n"
-              "La salida se inicia en blackout. Verificá que no haya otro emisor en el mismo universo. Al desactivarla el nodo podría retener el último estado: usá STOP antes."),
-          { { "mode", "Salida", modes[jlimit (0, 3, savedMode)], modes },
-            { "ip", u8 ("IP del nodo (Art-Net / sACN)"), cfg.ip.isNotEmpty() ? cfg.ip : settings().getValue ("outIp"), {} },
-            { "port", "Puerto USB", settings().getValue ("outPort", ports[0]), ports },
-            { "usbU", "Universo que sale por USB", settings().getValue ("outUsbU", "0"), {} } },
-          { "Aplicar", "Cancelar" },
-          [this, modes] (int r, const Values& v) {
-              if (r != 1) return;
-              OutputConfig c;
-              c.mode = (OutputConfig::Mode) jmax (0, modes.indexOf (v.at ("mode")));
-              c.ip = v.at ("ip");
-              c.port = v.at ("port");
-              int uu = 0;
-              if (c.mode == OutputConfig::artnet && ! validTarget (c.ip))
-                  return info (u8 ("Salida DMX"), u8 ("Usá una IP privada del nodo (10.x, 2.x, 172.16–31.x o 192.168.x)."));
-              if (c.mode == OutputConfig::sacn && c.ip.isNotEmpty() && ! validTarget (c.ip))
-                  return info (u8 ("Salida DMX"), u8 ("La IP de sACN debe ser privada, o dejala vacía para multicast."));
-              if (c.mode == OutputConfig::usb && (c.port.startsWith ("(") || ! parseInt (v.at ("usbU"), uu, 0, 32767)))
-                  return info (u8 ("Salida DMX"), u8 ("Elegí el puerto COM de la interfaz y un universo válido."));
-              c.usbUniverse = uu;
-              settings().setValue ("outMode", (int) c.mode);
-              settings().setValue ("outIp", c.ip);
-              settings().setValue ("outPort", c.port);
-              settings().setValue ("outUsbU", uu);
-              if (c.mode != OutputConfig::off && ! engine.emitting())
-              {
-                  const ScopedLock sl (show.lock);
-                  show.black = true;
-              }
-              engine.setOutput (c);
-              log (c.mode == OutputConfig::off ? String (u8 ("Salida desactivada")) : u8 ("Salida activa en blackout · levantá Blackout para emitir"));
-          });
+    if (control && std::any_of (r.begin(), r.end(), [] (auto& x) { return x.mode != Out::off; }))
+        return info ("Entradas/Salidas", u8 ("Desactivá el control de QLC+ primero. El control remoto y la salida propia son excluyentes."));
+    auto problem = routingCheck (r);
+    if (problem.isNotEmpty()) return info ("Entradas/Salidas", problem);
+    bool wasOn = engine.emitting();
+    bool turningOn = std::any_of (r.begin(), r.end(), [] (auto& x) { return x.mode != Out::off; });
+    if (turningOn && ! wasOn) { const ScopedLock sl (show.lock); show.black = true; }
+    universes = jlimit (1, 16, count);
+    settings().setValue ("universes", universes);
+    settings().setValue ("io", JSON::toString (routingToVar (r), true));
+    engine.setRouting (r);
+    log (! turningOn ? String (u8 ("Salidas DMX apagadas"))
+         : wasOn ? String (u8 ("Salidas actualizadas"))
+                 : u8 ("Salidas activas en blackout · levantá Blackout para emitir"));
+    ioPage.load (ioState());
 }
 
-// ---------------------------------------------------------------- QLC+
-void MainComponent::qlcMenu()
+void MainComponent::applyWeb (bool on, int port, const String& pin)
 {
-    PopupMenu m;
-    m.addItem (1, u8 ("Abrir QLC+ con servidor web"));
-    m.addItem (2, qlc ? u8 ("Desconectar consola virtual") : u8 ("Conectar a la consola virtual de QLC+"));
-    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&bQlc), [this] (int r) {
-        if (r == 1) launchQlc();
-        else if (r == 2) { if (qlc) disconnectQlc(); else connectQlc(); }
-    });
+    settings().setValue ("web", on);
+    settings().setValue ("webPort", port);
+    settings().setValue ("webPin", pin);
+    if (! on) { web.stop(); return log ("Control web apagado"); }
+    if (! web.start (port, pin)) return info ("Control web", "No se pudo abrir el puerto " + String (port) + u8 (". Probá otro (por ejemplo 8090)."));
+    log (u8 ("Control web: ") + web.urls().joinIntoString ("  "));
+}
+
+IOPage::State MainComponent::ioState()
+{
+    IOPage::State s;
+    s.routing = engine.emitting() || engine.listening() ? engine.routing() : routingFromVar (JSON::parse (settings().getValue ("io")));
+    int maxU = 0;
+    for (auto& f : show.rig) maxU = jmax (maxU, f.u + 1);
+    s.universes = jlimit (1, 16, jmax (universes, maxU));
+    s.fixturesPerUniverse.assign (16, 0);
+    for (auto& f : show.rig) if (f.u < 16) ++s.fixturesPerUniverse[(size_t) f.u];
+    s.midiPorts = midiPorts;
+    s.clockPort = mapper.clockPort;
+    s.web = web.running();
+    s.webPort = settings().getIntValue ("webPort", 8080);
+    s.webPin = settings().getValue ("webPin");
+    s.webUrls = web.urls();
+    s.qlcConnected = qlc != nullptr;
+    return s;
+}
+
+void MainComponent::recordDesk()
+{
+    form ("Grabar escena del desk", u8 ("Guarda el estado actual con los valores fijos del Simple Desk como una escena nueva."),
+          { { "name", "Nombre", "Desk " + String ((int) show.cues.size() + 1), {} } }, { "Grabar", "Cancelar" },
+          [this] (int r, const Values& v) {
+              if (r != 1 || v.at ("name").isEmpty()) return;
+              Cue q;
+              q.name = v.at ("name"); q.color = "#8fd3ff"; q.frames = { show.deskFrame() }; q.beats = 2; q.fade = .5;
+              show.addCue (q);
+              refreshDeck(); edited();
+              log (u8 ("Escena grabada · podés liberar el desk"));
+          });
 }
 
 void MainComponent::launchQlc()
@@ -1246,7 +1300,6 @@ void MainComponent::disconnectQlc (const String& reason)
     widgets.clear();
     remoteButtons.clear();
     remotePanel.setVisible (false);
-    bQlc.setButtonText ("QLC+");
     if (reason.isNotEmpty()) log (reason);
     resized();
     repaint();
@@ -1274,7 +1327,6 @@ void MainComponent::qlcWidgets (std::vector<QlcWidget> list)
         remoteButtons[(int) i]->setToggleState (widgets[i].on(), dontSendNotification);
         remoteButtons[(int) i]->setEnabled (control && ! widgets[i].disabled);
     }
-    bQlc.setButtonText (u8 ("QLC+ · ") + String ((int) widgets.size()));
     if (! control) remoteState.setText (u8 ("Solo lectura · ") + String ((int) widgets.size()) + " botones", dontSendNotification);
 }
 

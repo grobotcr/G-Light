@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GLight VERSION 1.0.0 LANGUAGES C CXX)
+project(GLight VERSION 1.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -18,7 +18,7 @@ else()
   FetchContent_MakeAvailable(JUCE)
 endif()
 
-set(GLIGHT_CORE Source/Core.cpp Source/Show.cpp Source/Net.cpp)
+set(GLIGHT_CORE Source/Core.cpp Source/Formats.cpp Source/Show.cpp Source/Net.cpp Source/Web.cpp)
 
 juce_add_gui_app(GLight
   PRODUCT_NAME "G-Light"
@@ -27,7 +27,7 @@ juce_add_gui_app(GLight
   BUNDLE_ID "com.grobotcr.glight"
   ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png"
   ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png")
-target_sources(GLight PRIVATE ${GLIGHT_CORE} Source/Main.cpp Source/MainComponent.cpp Source/Dialogs.cpp)
+target_sources(GLight PRIVATE ${GLIGHT_CORE} Source/Main.cpp Source/MainComponent.cpp Source/Dialogs.cpp Source/Pages.cpp)
 target_compile_definitions(GLight PRIVATE
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
   JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:GLight,JUCE_PRODUCT_NAME>"

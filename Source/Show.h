@@ -10,12 +10,31 @@ public:
     juce::CriticalSection lock;
     Rig rig;
     std::vector<Cue> cues;
+    std::vector<Timeline> shows;
     Bindings bindings;
     std::set<int> sel;
     Frame base, origin, now;
     int active = -1;
     double start = 0, bpm = 105, master = 100;
     bool black = false;
+
+    // Show Manager
+    int playing = -1, playBlock = -1;
+    double showStart = 0;
+    void play (int show);
+    void stopShow();
+    double showTime();
+
+    // Simple Desk: valores fijos por canal (-1 = libre)
+    std::map<int, std::array<int, 512>> desk;
+    void setDesk (int u, int ch, int v);
+    void releaseDesk (int u = -1);
+    Frame deskFrame();
+
+    // Entrada Art-Net mezclada (HTP) por universo
+    std::set<int> inputMerge;
+    std::map<int, Universe> input;
+    std::map<int, double> inputTime;
     std::function<void()> changed;   // se llama tras cada edición (autoguardado)
 
     static double clockMs() { return juce::Time::getMillisecondCounterHiRes(); }
@@ -34,7 +53,7 @@ public:
     void manual();
     void edit (juce::uint32 rgb, double dim);
     void setChannel (int fixture, int channel, int value);
-    void go (int i);
+    void go (int i, bool fromShow = false);
     void stop();
     void record (const juce::String& name, const juce::String& color);
     void create (const juce::String& name, const juce::StringArray& palette, double level, double beats, double fade, const juce::String& kind);

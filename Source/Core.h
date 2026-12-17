@@ -53,10 +53,27 @@ struct Target
 };
 using Bindings = std::map<juce::String, Target>;
 
+struct Block
+{
+    int cue = 0;
+    double start = 0, length = 8000;   // ms
+    double end() const { return start + length; }
+};
+
+struct Timeline
+{
+    juce::String name = "Show";
+    std::vector<Block> blocks;
+    bool loop = false;
+    double length() const { double e = 0; for (auto& b : blocks) e = juce::jmax (e, b.end()); return e; }
+    int blockAt (double ms) const;
+};
+
 struct Project
 {
     Rig rig;
     std::vector<Cue> cues;
+    std::vector<Timeline> shows;
     Bindings bindings;
     double bpm = 120;
     bool sceneOnly = false;
@@ -94,7 +111,14 @@ struct QxfProfile
     juce::String name;
     std::vector<Mode> modes;
 };
+using Profile = QxfProfile;
 QxfProfile parseQxf (const juce::String& xml);
+Profile parseGdtf (const juce::MemoryBlock& zip);
+Profile parseGdtfXml (const juce::String& xml);
+Project fromMvr (const juce::MemoryBlock& zip);
+Project fromAscii (const juce::String& text);
+juce::String toAscii (const Project&);
+
 
 // MIDI: notas, CC, Program Change y reloj, con el mismo mapa para todos los puertos
 struct MidiMapper
