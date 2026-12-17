@@ -24,7 +24,8 @@ String UniverseIO::describe() const
     {
         case Out::artnet: return "Art-Net " + ip;
         case Out::sacn: return "sACN " + (ip.isEmpty() ? String ("multicast") : ip);
-        case Out::usb: return "USB " + port;
+        case Out::usb: return "USB Pro " + (port.startsWith ("ftdi:") ? port.substring (5) : port);
+        case Out::opendmx: return "Open DMX " + (port.startsWith ("ftdi:") ? port.substring (5) : port);
         default: return {};
     }
 }
@@ -49,7 +50,7 @@ Routing routingFromVar (const juce::var& v)
         for (auto& x : *a)
         {
             UniverseIO io;
-            io.u = (int) x["u"]; io.mode = (Out) juce::jlimit (0, 3, (int) x["mode"]);
+            io.u = (int) x["u"]; io.mode = (Out) juce::jlimit (0, 4, (int) x["mode"]);
             io.ip = x["ip"].toString(); io.port = x["port"].toString();
             io.net = x.hasProperty ("net") ? (int) x["net"] : -1; io.input = (bool) x["input"];
             if (io.u >= 0 && io.u < 64) r.push_back (io);
@@ -65,8 +66,9 @@ String routingCheck (const Routing& r)
         auto name = "Universo " + String (x.u + 1) + ": ";
         if (x.mode == Out::artnet && ! validTarget (x.ip)) return name + String::fromUTF8 ("usá una IP privada del nodo (10.x, 2.x, 172.16–31.x o 192.168.x).");
         if (x.mode == Out::sacn && x.ip.isNotEmpty() && ! validTarget (x.ip)) return name + String::fromUTF8 ("la IP de sACN debe ser privada, o dejala vacía para multicast.");
-        if (x.mode == Out::usb && (x.port.isEmpty() || x.port.startsWith ("("))) return name + String::fromUTF8 ("elegí el puerto COM de la interfaz.");
-        if (x.mode == Out::usb && ! ports.insert (x.port).second) return name + String::fromUTF8 ("ese puerto USB ya lo usa otro universo.");
+        bool isUsb = x.mode == Out::usb || x.mode == Out::opendmx;
+        if (isUsb && (x.port.isEmpty() || x.port.startsWith ("("))) return name + String::fromUTF8 ("elegí la interfaz USB.");
+        if (isUsb && ! ports.insert (x.port).second) return name + String::fromUTF8 ("esa interfaz USB ya la usa otro universo.");
         if (x.mode == Out::sacn && (x.netUniverse() < 1 || x.netUniverse() > 63999)) return name + String::fromUTF8 ("universo sACN de 1 a 63999.");
         if (x.mode == Out::artnet && (x.netUniverse() < 0 || x.netUniverse() > 32767)) return name + String::fromUTF8 ("universo Art-Net de 0 a 32767.");
     }
@@ -245,14 +247,14 @@ void Engine::setRouting (const Routing& r)
     {
         net = net || x.mode == Out::artnet || x.mode == Out::sacn;
         input = input || x.input;
-        if (x.mode == Out::usb) ports.insert (x.port);
+        if (x.mode == Out::usb || x.mode == Out::opendmx) ports.insert ((x.mode == Out::usb ? "pro|" : "open|") + x.port);
     }
     if (net && ! udp) { udp = std::make_unique<juce::DatagramSocket> (true); udp->bindToPort (0); }
     if (! net) udp.reset();
-    for (auto it = serials.begin(); it != serials.end();)
-        it = ports.count (it->first) ? std::next (it) : serials.erase (it);
+    for (auto it = usb.begin(); it != usb.end();)
+        it = ports.count (it->first) ? std::next (it) : usb.erase (it);
     for (auto& p : ports)
-        if (! serials.count (p)) { serials[p] = std::make_unique<Serial>(); serials[p]->open (p); serialRetry[p] = Show::clockMs(); }
+        if (! usb.count (p)) usb[p] = std::make_unique<UsbDmx> (p.fromFirstOccurrenceOf ("|", false, false), p.startsWith ("pro|"));
     {
         const juce::ScopedLock sl2 (show.lock);
         show.inputMerge.clear();
@@ -353,17 +355,14 @@ void Engine::send (const Levels& lv)
             auto dest = x.ip.isNotEmpty() ? x.ip : "239.255." + String (un >> 8) + "." + String (un & 255);
             if (udp->write (dest, 5568, p.getData(), (int) p.getSize()) < 0) { ok = false; err = "Error de red sACN"; }
         }
-        else if (x.mode == Out::usb)
+        else if (x.mode == Out::usb || x.mode == Out::opendmx)
         {
-            auto& s = serials[x.port];
-            if (! s) s = std::make_unique<Serial>();
-            if (! s->isOpen())
+            auto it = usb.find ((x.mode == Out::usb ? "pro|" : "open|") + x.port);
+            if (it != usb.end())
             {
-                auto t = Show::clockMs();
-                if (t - serialRetry[x.port] > 2000) { serialRetry[x.port] = t; s->open (x.port); }
+                it->second->setData (values);
+                if (! it->second->ok()) { ok = false; err = it->second->error(); }
             }
-            auto p = enttecProPacket (values);
-            if (! s->isOpen() || ! s->write (p.getData(), p.getSize())) { ok = false; err = "Interfaz USB desconectada (" + x.port + ")"; }
         }
         if (ok) { failures[x.u] = 0; errors[x.u] = {}; }
         else { ++failures[x.u]; errors[x.u] = "U" + String (x.u + 1) + ": " + err; }

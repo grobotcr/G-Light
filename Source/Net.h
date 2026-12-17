@@ -1,11 +1,12 @@
 // Salidas DMX (Art-Net, sACN, Enttec USB Pro), captura Art-Net y cliente QLC+.
 #pragma once
 #include "Show.h"
+#include "Usb.h"
 #include <atomic>
 
 namespace gl
 {
-enum class Out { off = 0, artnet, sacn, usb };
+enum class Out { off = 0, artnet, sacn, usb, opendmx };   // usb = Enttec Pro, opendmx = FTDI/Open DMX
 
 // Configuración de entrada/salida de un universo (página Entradas/Salidas)
 struct UniverseIO
@@ -83,8 +84,7 @@ private:
     juce::CriticalSection cfgLock;
     Routing io;
     std::unique_ptr<juce::DatagramSocket> udp;
-    std::map<juce::String, std::unique_ptr<Serial>> serials;
-    std::map<juce::String, double> serialRetry;
+    std::map<juce::String, std::unique_ptr<UsbDmx>> usb;   // clave: modo + puerto
     std::unique_ptr<InputListener> listener;
     juce::uint8 seq = 1, cid[16] {};
     std::map<int, juce::String> errors;

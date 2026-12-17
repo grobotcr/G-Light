@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GLight VERSION 1.1.0 LANGUAGES C CXX)
+project(GLight VERSION 1.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -18,7 +18,7 @@ else()
   FetchContent_MakeAvailable(JUCE)
 endif()
 
-set(GLIGHT_CORE Source/Core.cpp Source/Formats.cpp Source/Show.cpp Source/Net.cpp Source/Web.cpp)
+set(GLIGHT_CORE Source/Core.cpp Source/Formats.cpp Source/Show.cpp Source/Net.cpp Source/Web.cpp Source/Usb.cpp)
 
 juce_add_gui_app(GLight
   PRODUCT_NAME "G-Light"

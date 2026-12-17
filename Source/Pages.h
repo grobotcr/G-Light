@@ -156,6 +156,8 @@ private:
         juce::ComboBox mode, port;
         juce::TextEditor ip, net;
         juce::ToggleButton input { "Mezclar" };
+        juce::StringArray keys;
+        std::vector<bool> pro;
     };
     void buildRows (int count, const Routing&);
     Routing collect();
@@ -173,7 +175,8 @@ private:
     juce::OwnedArray<juce::ToggleButton> midiToggles;
     juce::Array<juce::MidiDeviceInfo> devices;
     std::vector<int> fixtureCounts;
-    juce::StringArray serialPorts;
+    std::vector<UsbInterface> usbFound;
+    bool suggested = false;
     State state;
     void layoutContent();
 };

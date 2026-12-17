@@ -659,7 +659,8 @@ IOPage::IOPage()
 void IOPage::buildRows (int n, const Routing& routing)
 {
     rows.clear();
-    serialPorts = Serial::list();
+    usbFound = findUsbInterfaces();
+    suggested = false;
     for (int u = 0; u < n; ++u)
     {
         auto* r = rows.add (new Row());
@@ -669,8 +670,9 @@ void IOPage::buildRows (int n, const Routing& routing)
         r->fixtures.setText (fx ? String (fx) + " luces" : u8 ("—"), dontSendNotification);
         styleLabel (r->fixtures, 12.5f, ui::dim);
         styleLabel (r->status, 12.5f, ui::dim);
-        r->mode.addItemList ({ u8 ("Sin salida"), "Art-Net", "sACN (E1.31)", "Enttec DMX USB Pro" }, 1);
-        r->port.addItemList (serialPorts.isEmpty() ? StringArray { u8 ("(sin puertos COM)") } : serialPorts, 1);
+        r->mode.addItemList ({ u8 ("Sin salida"), "Art-Net", "sACN (E1.31)", "Enttec DMX USB Pro", "Open DMX USB (FTDI FT232R)" }, 1);
+        for (auto& d : usbFound) { r->port.addItem (d.label, r->port.getNumItems() + 1); r->keys.add (d.key); r->pro.push_back (d.pro); }
+        if (usbFound.empty()) { r->port.addItem (u8 ("(no se encontró ninguna interfaz USB)"), 1); r->keys.add ("("); r->pro.push_back (false); }
         r->ip.setTextToShowWhenEmpty ("192.168.1.20", ui::dim.withAlpha (0.6f));
         r->net.setTextToShowWhenEmpty ("auto", ui::dim.withAlpha (0.6f));
         r->net.setInputRestrictions (5, "0123456789");
@@ -679,17 +681,40 @@ void IOPage::buildRows (int n, const Routing& routing)
         for (auto& x : routing) if (x.u == u) cfg = x;
         r->mode.setSelectedItemIndex ((int) cfg.mode, dontSendNotification);
         r->ip.setText (cfg.ip, false);
-        if (cfg.port.isNotEmpty() && serialPorts.contains (cfg.port)) r->port.setText (cfg.port, dontSendNotification);
+        if (cfg.port.isNotEmpty() && r->keys.contains (cfg.port)) r->port.setSelectedItemIndex (r->keys.indexOf (cfg.port), dontSendNotification);
+        else if (cfg.port.isNotEmpty() && ! cfg.port.startsWith ("("))
+        {
+            r->port.addItem (cfg.port + u8 (" (no conectada)"), r->port.getNumItems() + 1);
+            r->keys.add (cfg.port); r->pro.push_back (cfg.mode == Out::usb);
+            r->port.setSelectedItemIndex (r->keys.size() - 1, dontSendNotification);
+        }
         else r->port.setSelectedItemIndex (0, dontSendNotification);
+        // Detección automática: si no hay ninguna salida USB guardada, se propone la interfaz FTDI encontrada en el universo 1.
+        bool anyUsb = std::any_of (routing.begin(), routing.end(), [] (auto& x) { return x.mode == Out::usb || x.mode == Out::opendmx; });
+        if (u == 0 && ! anyUsb && cfg.mode == Out::off)
+            for (int k = 0; k < (int) usbFound.size(); ++k)
+                if (usbFound[(size_t) k].key.startsWith ("ftdi:"))
+                {
+                    r->mode.setSelectedItemIndex (usbFound[(size_t) k].pro ? 3 : 4, dontSendNotification);
+                    r->port.setSelectedItemIndex (k, dontSendNotification);
+                    suggested = true;
+                    break;
+                }
         r->net.setText (cfg.net >= 0 ? String (cfg.net) : String(), false);
         r->input.setToggleState (cfg.input, dontSendNotification);
         auto sync = [r] {
             int m = r->mode.getSelectedItemIndex();
             r->ip.setVisible (m == 1 || m == 2);
-            r->port.setVisible (m == 3);
+            r->port.setVisible (m == 3 || m == 4);
             r->net.setEnabled (m == 1 || m == 2);
         };
         r->mode.onChange = sync;
+        r->port.onChange = [r] {
+            int k = r->port.getSelectedItemIndex();
+            int m = r->mode.getSelectedItemIndex();
+            if (k >= 0 && k < r->keys.size() && r->keys[k].startsWith ("ftdi:") && (m == 3 || m == 4))
+                r->mode.setSelectedItemIndex (r->pro[(size_t) k] ? 3 : 4, dontSendNotification);
+        };
         for (auto* c : std::initializer_list<Component*> { &r->name, &r->fixtures, &r->status, &r->mode, &r->port, &r->ip, &r->net, &r->input })
             content.addAndMakeVisible (c);
         for (auto* e : { &r->ip, &r->net }) { e->setJustification (Justification::centredLeft); e->setIndents (8, 0); }
@@ -707,7 +732,8 @@ Routing IOPage::collect()
         x.u = u;
         x.mode = (Out) jmax (0, r->mode.getSelectedItemIndex());
         x.ip = r->ip.getText().trim();
-        x.port = r->port.getText();
+        int k = r->port.getSelectedItemIndex();
+        x.port = k >= 0 && k < r->keys.size() ? r->keys[k] : String();
         x.net = r->net.getText().isEmpty() ? -1 : r->net.getText().getIntValue();
         x.input = r->input.getToggleState();
         if (x.mode != Out::off || x.input || x.ip.isNotEmpty()) out.push_back (x);
@@ -752,6 +778,7 @@ void IOPage::statusFor (std::function<String (int)> f)
     for (int u = 0; u < rows.size(); ++u)
     {
         auto t = f (u);
+        if (t.isEmpty() && u == 0 && suggested) t = u8 ("Interfaz detectada · tocá «Aplicar salidas»");
         rows[u]->status.setText (t, dontSendNotification);
         rows[u]->status.setColour (Label::textColourId, t.startsWith (u8 ("⚠")) ? ui::red : t.startsWith (u8 ("●")) ? ui::lime : ui::dim);
     }

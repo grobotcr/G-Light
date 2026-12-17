@@ -477,6 +477,13 @@ MainComponent::MainComponent()
     web.onAction = [this] { dirty = true; };
     if (! routingFromVar (JSON::parse (settings().getValue ("io"))).empty())
         log (u8 ("Salidas DMX apagadas · activalas en Entradas/Salidas"));
+    else
+        for (auto& d : findUsbInterfaces())
+            if (d.key.startsWith ("ftdi:"))
+            {
+                log (u8 ("Interfaz detectada: ") + d.label + u8 (" · Entradas/Salidas > Aplicar salidas"));
+                break;
+            }
 
     setWantsKeyboardFocus (true);
     setPage (0);

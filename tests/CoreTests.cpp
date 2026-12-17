@@ -75,6 +75,8 @@ static void protocolTests()
     auto s = sacnPacket (1, lv, 7, cid, "G-Light");
     auto* q = (const juce::uint8*) s.getData();
     CHECK (s.getSize() == 638 && memcmp (q + 4, "ASC-E1.17", 9) == 0 && q[111] == 7 && q[114] == 1 && q[125] == 0 && q[637] == 222);
+    auto od = openDmxFrame (lv);
+    CHECK (od.getSize() == 513 && ((const juce::uint8*) od.getData())[0] == 0 && ((const juce::uint8*) od.getData())[512] == 222);
     auto e = enttecProPacket (lv);
     CHECK (e.getSize() == 518 && ((const juce::uint8*) e.getData())[0] == 0x7e && ((const juce::uint8*) e.getData())[517] == 0xe7);
 
@@ -179,6 +181,10 @@ static void engineTest()
     CHECK (r.error.isEmpty() && r.frames[0][0] == 200 && r.frames[0][1] == 255 && r.frames[0][2] == 0);
     CHECK (engine.sentFrames > 0);
 
+    UniverseIO usbA, usbB;
+    usbA.mode = Out::opendmx; usbA.port = "ftdi:ABA2N6N6"; usbB = usbA; usbB.u = 1;
+    CHECK (routingCheck ({ usbA }).isEmpty() && routingCheck ({ usbA, usbB }).isNotEmpty());
+    CHECK (routingFromVar (routingToVar ({ usbA }))[0].mode == Out::opendmx);
     UniverseIO bad;
     bad.mode = Out::artnet; bad.ip = "8.8.8.8";
     CHECK (routingCheck ({ bad }).isNotEmpty());
