@@ -23,6 +23,19 @@ public:
                            juce::Slider::SliderStyle, juce::Slider&) override;
     juce::Font getAlertWindowMessageFont() override { return ui::font (14); }
     juce::Font getAlertWindowTitleFont() override { return ui::font (17, true); }
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
+private:
+    juce::Typeface::Ptr regular, medium, bold, mono;
+};
+
+// Logo de la barra superior: marca + G-LIGHT + STUDIO
+class LogoView : public juce::Component
+{
+public:
+    LogoView();
+    void paint (juce::Graphics&) override;
+private:
+    juce::Image mark;
 };
 
 struct Field

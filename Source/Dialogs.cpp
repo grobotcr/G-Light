@@ -1,4 +1,5 @@
 #include "Dialogs.h"
+#include <BinaryData.h>
 
 namespace gl
 {
@@ -6,6 +7,10 @@ using namespace juce;
 
 Theme::Theme()
 {
+    regular = Typeface::createSystemTypefaceFor (BinaryData::SpaceGroteskRegular_ttf, BinaryData::SpaceGroteskRegular_ttfSize);
+    medium = Typeface::createSystemTypefaceFor (BinaryData::SpaceGroteskMedium_ttf, BinaryData::SpaceGroteskMedium_ttfSize);
+    bold = Typeface::createSystemTypefaceFor (BinaryData::SpaceGroteskBold_ttf, BinaryData::SpaceGroteskBold_ttfSize);
+    mono = Typeface::createSystemTypefaceFor (BinaryData::JetBrainsMonoMedium_ttf, BinaryData::JetBrainsMonoMedium_ttfSize);
     setColourScheme ({ ui::bg, ui::panel, ui::bar, ui::edge, ui::text, ui::button, ui::text, ui::lime.withAlpha (0.35f), ui::text });
     setColour (TextButton::buttonColourId, ui::button);
     setColour (TextButton::buttonOnColourId, Colour (0xff3a4030));
@@ -30,6 +35,41 @@ Theme::Theme()
     setColour (PopupMenu::backgroundColourId, ui::bar);
     setColour (PopupMenu::highlightedBackgroundColourId, ui::lime.withAlpha (0.25f));
     setColour (ScrollBar::thumbColourId, Colour (0xff3b3e45));
+}
+
+Typeface::Ptr Theme::getTypefaceForFont (const Font& f)
+{
+    if (f.getTypefaceName() == Font::getDefaultMonospacedFontName()) return mono ? mono : LookAndFeel_V4::getTypefaceForFont (f);
+    if (f.getTypefaceName() == Font::getDefaultSansSerifFontName())
+    {
+        if (f.isBold() && bold) return bold;
+        if (medium) return medium;
+    }
+    return LookAndFeel_V4::getTypefaceForFont (f);
+}
+
+LogoView::LogoView()
+{
+    mark = ImageCache::getFromMemory (BinaryData::logomark_png, BinaryData::logomark_pngSize);
+    setInterceptsMouseClicks (false, false);
+}
+
+void LogoView::paint (Graphics& g)
+{
+    auto r = getLocalBounds();
+    int s = jmin (r.getHeight(), 34);
+    g.drawImage (mark, r.removeFromLeft (s).withSizeKeepingCentre (s, s).toFloat());
+    r.removeFromLeft (10);
+    g.setColour (ui::text);
+    g.setFont (ui::font (19, true).withExtraKerningFactor (0.08f));
+    auto word = r.removeFromLeft (getWidth() > 190 ? 92 : r.getWidth());
+    g.drawText ("G-LIGHT", word, Justification::centredLeft, false);
+    if (getWidth() > 190)
+    {
+        g.setColour (ui::lime);
+        g.setFont (ui::font (10, true).withExtraKerningFactor (0.25f));
+        g.drawText ("STUDIO", r.withTrimmedTop (3), Justification::centredLeft, false);
+    }
 }
 
 void Theme::drawButtonBackground (Graphics& g, Button& b, const Colour& base, bool over, bool down)

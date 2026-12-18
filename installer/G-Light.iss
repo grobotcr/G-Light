@@ -39,6 +39,7 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Gr
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LEEME.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
+Source: "..\licencias\*"; DestDir: "{app}\licencias"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\G-Light"; Filename: "{app}\G-Light.exe"

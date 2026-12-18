@@ -28,6 +28,10 @@ struct Fixture
     juce::String name, ch;   // ch: una letra por canal: D R G B W X
     int u = 0, a = 1;        // universo desde 0, dirección desde 1
     float x = 100, y = 100;  // posición en la planta lógica de 1100×620
+    juce::StringArray labels; // nombre de cada canal (opcional, de la biblioteca o perfil)
+    Row defaults;             // valor de reposo de cada canal (p. ej. obturador abierto)
+    int def (int k) const { return k < (int) defaults.size() ? defaults[(size_t) k] : 0; }
+    juce::String label (int k) const;
     bool has (juce::juce_wchar c) const { return ch.containsChar (c); }
 };
 using Rig = std::vector<Fixture>;
@@ -85,6 +89,7 @@ void validate (const Rig&);
 Row look (const Fixture&, juce::uint32 rgb, double dim);
 juce::uint32 parseHex (const juce::String&);
 Frame zeros (const Rig&);
+Frame rest (const Rig&);   // valores de reposo (obturadores abiertos, intensidad en 0)
 Frame blend (const Frame& from, const Frame& to, double m);
 Frame timeline (const Cue&, double ms, const Frame& initial);
 Frame mix (const Cue* active, double elapsedMs, double bpm, const Frame& origin, const Frame& base);
@@ -107,7 +112,7 @@ Project fromQLC (const juce::String& xml);
 
 struct QxfProfile
 {
-    struct Mode { juce::String name, order; juce::StringArray channels; bool contiguous = true; };
+    struct Mode { juce::String name, order; juce::StringArray channels; std::vector<int> defaults; bool contiguous = true; };
     juce::String name;
     std::vector<Mode> modes;
 };

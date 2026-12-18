@@ -1,6 +1,7 @@
 // Pruebas del núcleo: las mismas que tenía la versión HTML, más las nuevas salidas.
 #include "../Source/Net.h"
 #include "../Source/Web.h"
+#include "../Source/Library.h"
 #include <iostream>
 
 using namespace gl;
@@ -272,9 +273,30 @@ static void formatTests()
     CHECK (throws ([] { fromAscii ("hola"); }));
 }
 
+static void libraryTests()
+{
+    juce::MemoryBlock gz;
+    juce::File (juce::String (GLIGHT_SOURCE_DIR) + "/Assets/library.json.gz").loadFileAsData (gz);
+    Library lib;
+    lib.load (gz.getData(), gz.getSize());
+    CHECK (lib.all().size() > 1500 && lib.makers() > 100);
+    auto hits = lib.search ("betopper lpc-120");
+    CHECK (hits.size() == 1 && lib.all()[(size_t) hits[0]].modes[1].order == "DRGBWXXX");
+    Show show;
+    auto& m = lib.all()[(size_t) hits[0]].modes[1];
+    show.add ("LPC", m.order, 0, 1, 2, m.channels, m.defaults);
+    CHECK (show.rig[1].a == 9 && show.rig[0].label (1) == m.channels[1] && show.nextFree (0, 8) == 17);
+    show.moveFixture (1, 0, 100);
+    CHECK (show.rig[1].a == 100 && throws ([&] { show.moveFixture (1, 0, 5); }));
+    // Obturador abierto por defecto
+    Fixture f { "A", "DX", 0, 1 };
+    f.defaults = { 0, 32 };
+    CHECK (look (f, 0xffffff, 255)[1] == 32 && rest ({ f })[0][1] == 32);
+}
+
 int main()
 {
-    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests();
+    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests(); libraryTests();
     std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
     return failed ? 1 : 0;
 }

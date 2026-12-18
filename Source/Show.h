@@ -48,7 +48,11 @@ public:
     void clear();
     void demo();
 
-    void add (const juce::String& name, const juce::String& map, int u, int a, int n);
+    void add (const juce::String& name, const juce::String& map, int u, int a, int n,
+              const juce::StringArray& labels = {}, const std::vector<int>& defaults = {});
+    void moveFixture (int i, int u, int a);
+    void renameFixture (int i, const juce::String& name);
+    int nextFree (int u, int length) const;   // primera dirección con espacio, o -1
     void removeSelected();
     void manual();
     void edit (juce::uint32 rgb, double dim);

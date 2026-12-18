@@ -1,0 +1,9 @@
+G-Light incluye material de terceros:
+
+- Biblioteca de luminarias: convertida de la biblioteca de perfiles de QLC+
+  (https://github.com/mcallegari/qlcplus), Apache License 2.0
+  (QLCplus-fixtures-Apache-2.0.txt). Los perfiles fueron reducidos a letras de canal,
+  nombres y valores de reposo con tools/build_library.py.
+- Space Grotesk (Florian Karsten), SIL Open Font License 1.1 (SpaceGrotesk-OFL.txt).
+- JetBrains Mono (JetBrains), SIL Open Font License 1.1 (JetBrainsMono-OFL.txt).
+- JUCE (https://juce.com), usado bajo su licencia correspondiente.

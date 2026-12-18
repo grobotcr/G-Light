@@ -32,6 +32,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/G-Light | Out-Null
           Copy-Item $exe dist/G-Light/
           Copy-Item LEEME.txt dist/G-Light/
+          Copy-Item -Recurse licencias dist/G-Light/
           Compress-Archive -Path dist/G-Light/* -DestinationPath "dist/G-Light-$v-Portable.zip" -Force
 
       - name: Instalador

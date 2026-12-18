@@ -2,6 +2,7 @@
 #include "Dialogs.h"
 #include "Net.h"
 #include "Pages.h"
+#include "PatchPage.h"
 #include "Web.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 
@@ -143,6 +144,7 @@ private:
     void rebuildChannels();
 
     juce::PropertiesFile& settings();
+    static Library loadLibrary();
     juce::File autosaveFile() const;
 
     Show show;
@@ -170,14 +172,16 @@ private:
     std::atomic<bool> capturing { false }, captureThread { false };
 
     // Interfaz
-    juce::Label logo, version;
-    juce::TextButton bNew { "Nuevo" }, bOpen { "Abrir" }, bSave { "Guardar" }, bPatch { "Patch +" },
+    LogoView logo;
+    juce::Label version;
+    juce::TextButton bNew { "Nuevo" }, bOpen { "Abrir" }, bSave { "Guardar" },
         bWizard { juce::String::fromUTF8 ("✦ Crear escenas") };
     juce::OwnedArray<juce::TextButton> tabs;
     std::vector<juce::Component*> stageComps;
     DeskPage deskPage { show, live };
     ShowPage showPage { show };
-    MonitorPage monitorPage { show, live };
+    Library library = loadLibrary();
+    PatchPage patchPage { show, live, library };
     IOPage ioPage;
     WebServer web { show };
     juce::TooltipWindow tooltips { this, 500 };

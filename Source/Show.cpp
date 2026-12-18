@@ -125,7 +125,7 @@ void Show::load (const Project& p)
         const juce::ScopedLock sl (lock);
         rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows;
         active = -1; playing = -1; desk.clear();
-        base = zeros (rig); now = base; origin = base;
+        base = rest (rig); now = base; origin = base;
         sel.clear();
         for (int i = 0; i < (int) rig.size(); ++i) sel.insert (i);
     }
@@ -157,7 +157,7 @@ int Show::nextAddress (int u) const
     return a + 1;
 }
 
-void Show::add (const String& name, const String& map, int u, int a, int n)
+void Show::add (const String& name, const String& map, int u, int a, int n, const juce::StringArray& labels, const std::vector<int>& defaults)
 {
     {
         const juce::ScopedLock sl (lock);
@@ -171,6 +171,8 @@ void Show::add (const String& name, const String& map, int u, int a, int n)
             f.u = u; f.a = a + i * f.ch.length();
             f.x = (float) (95 + 910 * ((i + .5) / n));
             f.y = (float) (100 + (rig.size() % 4) * 100);
+            f.labels = labels;
+            for (auto v : defaults) f.defaults.push_back (clamp (v));
             next.push_back (f);
         }
         validate (next);
@@ -178,7 +180,12 @@ void Show::add (const String& name, const String& map, int u, int a, int n)
         manual();
         rig = next;
         Frame extra;
-        for (size_t i = old; i < rig.size(); ++i) extra.emplace_back ((size_t) rig[i].ch.length(), 0);
+        for (size_t i = old; i < rig.size(); ++i)
+        {
+            Row r ((size_t) rig[i].ch.length(), 0);
+            for (int k = 0; k < rig[i].ch.length(); ++k) r[(size_t) k] = (juce::uint8) rig[i].def (k);
+            extra.push_back (r);
+        }
         base.insert (base.end(), extra.begin(), extra.end());
         now = base;
         for (auto& q : cues)
@@ -187,6 +194,43 @@ void Show::add (const String& name, const String& map, int u, int a, int n)
         for (auto i = old; i < rig.size(); ++i) sel.insert ((int) i);
     }
     notify();
+}
+
+void Show::moveFixture (int i, int u, int a)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) rig.size()) return;
+        Rig next = rig;
+        next[(size_t) i].u = u; next[(size_t) i].a = a;
+        validate (next);
+        rig = next;
+    }
+    notify();
+}
+
+void Show::renameFixture (int i, const String& name)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) rig.size() || name.trim().isEmpty()) return;
+        rig[(size_t) i].name = name.trim();
+    }
+    notify();
+}
+
+int Show::nextFree (int u, int length) const
+{
+    std::vector<bool> used (513, false);
+    for (auto& f : rig)
+        if (f.u == u) for (int k = 0; k < f.ch.length(); ++k) if (f.a + k <= 512) used[(size_t) (f.a + k)] = true;
+    for (int a = 1; a + length - 1 <= 512; ++a)
+    {
+        bool ok = true;
+        for (int k = 0; k < length && ok; ++k) ok = ! used[(size_t) (a + k)];
+        if (ok) return a;
+    }
+    return -1;
 }
 
 void Show::removeSelected()
@@ -250,7 +294,7 @@ void Show::stop()
     const juce::ScopedLock sl (lock);
     playing = -1;
     manual();
-    base = zeros (rig);
+    base = rest (rig);
 }
 
 void Show::record (const String& name, const String& color)

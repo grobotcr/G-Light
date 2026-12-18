@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include <BinaryData.h>
 
 namespace gl
 {
@@ -300,7 +301,7 @@ MainComponent::MainComponent()
         l.setText (t, dontSendNotification); l.setFont (ui::font (size, bold)); l.setColour (Label::textColourId, c);
         addAndMakeVisible (l);
     };
-    setupLabel (logo, u8 ("◢ G-LIGHT"), 18, ui::text, true);
+    addAndMakeVisible (logo);
     setupLabel (version, "STUDIO " + String (JUCE_APPLICATION_VERSION_STRING), 12, ui::dim);
     version.setJustificationType (Justification::centredRight);
     setupLabel (listCap, "LUMINARIAS", 11.5f, ui::dim, true);
@@ -319,11 +320,11 @@ MainComponent::MainComponent()
     logLabel.setJustificationType (Justification::centredRight);
     signal.setJustificationType (Justification::centredRight);
 
-    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bWizard, &bAll, &bNone, &bRemove, &bTap,
+    for (auto* b : { &bNew, &bOpen, &bSave, &bWizard, &bAll, &bNone, &bRemove, &bTap,
                      &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &bBlack, &bStop })
         addAndMakeVisible (b);
     int tabIndex = 0;
-    for (auto name : { "Escenario", "Simple Desk", "Shows", "Universos", "Entradas/Salidas" })
+    for (auto name : { "Escenario", "Simple Desk", "Shows", "Patch y universos", "Entradas/Salidas" })
     {
         auto* t = tabs.add (new TextButton (name));
         t->setClickingTogglesState (false);
@@ -331,7 +332,8 @@ MainComponent::MainComponent()
         addAndMakeVisible (t);
         ++tabIndex;
     }
-    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &monitorPage, &ioPage }) addChildComponent (c);
+    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &patchPage, &ioPage }) addChildComponent (c);
+    patchPage.onChanged = [this] { fixtures.refresh(); rebuildChannels(); refreshDeck(); edited(); };
     bWizard.setColour (TextButton::textColourOffId, ui::lime);
     bStop.setColour (TextButton::buttonColourId, Colour (0xff4a2424));
     bBlack.setClickingTogglesState (false);
@@ -400,7 +402,6 @@ MainComponent::MainComponent()
             if (r == 1) save (false); else if (r == 2) save (true); else if (r == 3) exportScene(); else if (r == 4) exportAscii();
         });
     };
-    bPatch.onClick = [this] { patchDialog(); };
     bWizard.onClick = [this] { wizardDialog(); };
     stageComps = { &listCap, &inspectorCap, &deckCap, &title, &song, &hint, &hex, &intensityLabel, &bAll, &bNone, &bRemove, &fixtures,
                    &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView };
@@ -505,6 +506,13 @@ MainComponent::~MainComponent()
     LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
 
+Library MainComponent::loadLibrary()
+{
+    Library l;
+    l.load (BinaryData::library_json_gz, (size_t) BinaryData::library_json_gzSize);
+    return l;
+}
+
 PropertiesFile& MainComponent::settings() { return *props.getUserSettings(); }
 
 File MainComponent::autosaveFile() const
@@ -549,11 +557,11 @@ void MainComponent::setPage (int p)
     for (auto* c : stageComps) c->setVisible (page == 0);
     deskPage.setVisible (page == 1);
     showPage.setVisible (page == 2);
-    monitorPage.setVisible (page == 3);
+    patchPage.setVisible (page == 3);
     ioPage.setVisible (page == 4);
     if (page == 1) deskPage.refresh (universes);
     if (page == 2) showPage.refresh();
-    if (page == 3) monitorPage.refresh (universes);
+    if (page == 3) { patchPage.refresh (universes); patchPage.patchChanged(); }
     if (page == 4) ioPage.load (ioState());
     resized();
     repaint();
@@ -564,10 +572,10 @@ void MainComponent::resized()
     auto r = getLocalBounds();
     auto head = r.removeFromTop (52).reduced (12, 9);
     bool narrow = getWidth() < 1280;
-    logo.setBounds (head.removeFromLeft (narrow ? 96 : 122));
+    logo.setBounds (head.removeFromLeft (narrow ? 140 : 200));
     version.setVisible (! narrow);
     if (! narrow) version.setBounds (head.removeFromRight (100));
-    for (auto* b : { &bNew, &bOpen, &bSave, &bPatch, &bWizard })
+    for (auto* b : { &bNew, &bOpen, &bSave, &bWizard })
     {
         int w = jlimit (58, 130, b->getBestWidthForHeight (34) + (narrow ? 8 : 14));
         b->setBounds (head.removeFromLeft (w));
@@ -595,7 +603,7 @@ void MainComponent::resized()
     status.setBounds (foot.removeFromLeft (jmin (330, foot.getWidth() / 2)));
     logLabel.setBounds (foot);
 
-    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &monitorPage, &ioPage }) c->setBounds (r);
+    for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &patchPage, &ioPage }) c->setBounds (r);
     if (page != 0) return;
 
     r.reduce (10, 8);
@@ -738,7 +746,7 @@ void MainComponent::timerCallback()
     }
     else if (page == 1) deskPage.refresh (universes);
     else if (page == 2) showPage.refresh();
-    else if (page == 3) monitorPage.refresh (universes);
+    else if (page == 3) { patchPage.refresh (universes); patchPage.patchChanged(); }
     else if (page == 4) ioPage.statusFor ([this] (int u) { return engine.status (u); });
 
     auto problem = engine.problem();
@@ -817,7 +825,7 @@ void MainComponent::setBpm (double v)
 void MainComponent::newProject()
 {
     if (locked()) return;
-    auto go = [this] { show.clear(); currentFile = File(); settings().setValue ("lastFile", ""); selectionChanged(); refreshDeck(); patchDialog(); };
+    auto go = [this] { show.clear(); currentFile = File(); settings().setValue ("lastFile", ""); selectionChanged(); refreshDeck(); setPage (3); };
     if (show.cues.empty()) return go();
     confirm ("Nuevo proyecto", u8 ("Se descartan el patch, las escenas y el mapa MIDI actuales. Guardá antes si los necesitás."), "Descartar", go);
 }

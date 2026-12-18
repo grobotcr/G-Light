@@ -59,11 +59,37 @@ Row look (const Fixture& f, juce::uint32 rgb, double d)
             case 'B': v = b * m; break;
             case 'D': v = d; break;
             case 'W': v = f.has ('R') ? 0 : d; break;
-            default: v = 0;
+            default: v = f.def ((int) row.size());
         }
         row.push_back (clamp (v));
     }
     return row;
+}
+
+String Fixture::label (int k) const
+{
+    if (k < labels.size() && labels[k].isNotEmpty()) return labels[k];
+    switch (k < ch.length() ? ch[k] : 'X')
+    {
+        case 'D': return "Dimmer";
+        case 'R': return "Rojo";
+        case 'G': return "Verde";
+        case 'B': return "Azul";
+        case 'W': return "Blanco";
+        default: return "Auxiliar";
+    }
+}
+
+Frame rest (const Rig& rig)
+{
+    Frame f;
+    for (auto& x : rig)
+    {
+        Row r ((size_t) x.ch.length(), 0);
+        for (int k = 0; k < x.ch.length(); ++k) r[(size_t) k] = (juce::uint8) x.def (k);
+        f.push_back (r);
+    }
+    return f;
 }
 
 Frame zeros (const Rig& rig)
@@ -276,6 +302,9 @@ var toJson (const Project& p)
         o->setProperty ("ch", ch);
         o->setProperty ("u", f.u); o->setProperty ("a", f.a);
         o->setProperty ("x", std::round (f.x)); o->setProperty ("y", std::round (f.y));
+        if (! f.labels.isEmpty()) { juce::Array<var> l; for (auto& t : f.labels) l.add (t); o->setProperty ("labels", l); }
+        if (std::any_of (f.defaults.begin(), f.defaults.end(), [] (auto v) { return v != 0; }))
+        { juce::Array<var> d; for (auto v : f.defaults) d.add ((int) v); o->setProperty ("defaults", d); }
         rig.add (var (o));
     }
     for (auto& q : p.cues)
@@ -370,6 +399,8 @@ Project fromJson (const var& d)
         if (! isInt (v["u"]) || ! isInt (v["a"])) throw Error (String::fromUTF8 ("Revisá perfil o dirección DMX"));
         f.u = (int) v["u"]; f.a = (int) v["a"];
         f.x = (float) num (v["x"], 100); f.y = (float) num (v["y"], 100);
+        if (auto* l = v["labels"].getArray()) for (auto& t : *l) f.labels.add (t.toString());
+        if (auto* d = v["defaults"].getArray()) for (auto& t : *d) f.defaults.push_back (clamp ((double) num (t)));
         p.rig.push_back (f);
     }
     for (auto& v : *cues)
@@ -627,8 +658,18 @@ QxfProfile parseQxf (const String& xml)
     if (root == nullptr || ! root->hasTagName ("FixtureDefinition")) throw Error (String::fromUTF8 ("Perfil QXF sin modos válidos"));
     QxfProfile p;
     std::map<String, String> letter;
+    std::map<String, int> openValue;
     for (auto* c : kids (root.get(), "Channel"))
     {
+        auto* group = c->getChildByName ("Group");
+        bool shutter = (group && group->getAllSubText().trim() == "Shutter") || c->getStringAttribute ("Preset").startsWith ("Shutter");
+        if (shutter)
+            for (auto* cap : kids (c, "Capability"))
+            {
+                auto t = cap->getAllSubText().toLowerCase();
+                if (cap->getStringAttribute ("Preset") == "ShutterOpen" || ((t.contains ("open") || t == "on") && ! t.contains ("clos")))
+                { openValue[c->getStringAttribute ("Name")] = cap->getIntAttribute ("Min"); break; }
+            }
         auto name = c->getStringAttribute ("Name");
         auto preset = c->getStringAttribute ("Preset");
         auto* colour = c->getChildByName ("Colour");
@@ -655,6 +696,7 @@ QxfProfile parseQxf (const String& xml)
             auto n = list[(size_t) i]->getAllSubText().trim();
             if (list[(size_t) i]->getIntAttribute ("Number", -1) != i) mode.contiguous = false;
             mode.channels.add (n);
+            mode.defaults.push_back (openValue.count (n) ? openValue[n] : 0);
             auto l = letter[n];
             if (l.isEmpty())
             {

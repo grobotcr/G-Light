@@ -1,7 +1,7 @@
-G-LIGHT 1.2.1 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+G-LIGHT 1.3 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
 
 INSTALAR
-- Instalador: ejecutá G-Light-1.2.1-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.3.0-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -22,6 +22,16 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Retirar luces ya no borra las escenas.
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
+
+NOVEDADES 1.3
+- Pestaña "Patch y universos" (reemplaza a Universos y al botón Patch +):
+  biblioteca de 1782 luminarias de 147 marcas (biblioteca abierta de QLC+) más
+  genéricas; buscá, elegí el modo, cantidad y dirección, y "Añadir al patch".
+- En la grilla de 512 canales cada luminaria es un bloque: arrastralo para cambiar la
+  dirección (verde = cabe, rojo = choca). Tocá un canal libre para añadir ahí.
+- Panel de la luminaria seleccionada: nombre, universo, dirección y el nombre de cada
+  canal. Los valores de reposo (por ejemplo obturador abierto) se aplican solos.
+- Logo y tipografía nuevos (Space Grotesk y JetBrains Mono).
 
 NOVEDADES 1.2.1
 - Open DMX estable: cada trama espera a salir completa por el cable antes del siguiente
@@ -55,7 +65,7 @@ NOVEDADES 1.1
   escena con Capturar Art-Net.
 
 USO RÁPIDO
-1 PATCH: Patch + (perfil, universo desde 0, dirección desde 1), o Abrir un .qxf/.gdtf.
+1 PATCH: pestaña Patch y universos > buscá la luminaria > Añadir al patch.
   X es un canal manual sin semántica. Contrastá cada modo con el manual.
 2 ESCENAS: seleccioná luces y usá Crear escenas, o Capturar escena.
 3 MIDI: Entradas/Salidas > elegí puertos y reloj. Aprender MIDI > destino > Esperar mensaje.
