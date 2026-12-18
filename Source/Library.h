@@ -20,7 +20,13 @@ public:
     const std::vector<LibraryEntry>& all() const { return entries; }
     std::vector<int> search (const juce::String& text, int limit = 400) const;
     int makers() const;
+    // Mis luminarias: perfiles creados o importados por el usuario (se guardan aparte)
+    void addUser (LibraryEntry);
+    juce::var userToVar() const;
+    void userFromVar (const juce::var&);
+    int userCount() const { return users; }
 private:
     std::vector<LibraryEntry> entries;
+    int generics = 0, users = 0;
 };
 }

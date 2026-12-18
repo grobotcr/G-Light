@@ -31,6 +31,8 @@ void Library::load (const void* data, size_t size)
     entries.push_back (generic ("PAR DRGBW + estrobo, modo y velocidad (8 canales)", "DRGBWXXX", { "Dimmer", "Rojo", "Verde", "Azul", "Blanco", "Estrobo", "Modo", "Velocidad" }));
     entries.push_back (generic ("COB blanco (6 canales)", "DXXXXX", { "Dimmer", "Aux 2", "Aux 3", "Aux 4", "Aux 5", "Aux 6" }));
     entries.push_back (generic ("Personalizado (escribí el orden)", "X", { "Canal 1" }));
+    generics = (int) entries.size();
+    users = 0;
     if (data == nullptr || size == 0) return;
 
     juce::MemoryInputStream raw (data, size, false);
@@ -75,6 +77,62 @@ std::vector<int> Library::search (const String& text, int limit) const
         if (ok) out.push_back (i);
     }
     return out;
+}
+
+void Library::addUser (LibraryEntry e)
+{
+    e.generic = false;
+    for (int i = generics; i < generics + users; ++i)
+        if (entries[(size_t) i].maker == e.maker && entries[(size_t) i].model == e.model) { entries[(size_t) i] = e; return; }
+    entries.insert (entries.begin() + generics + users, e);
+    ++users;
+}
+
+juce::var Library::userToVar() const
+{
+    juce::Array<juce::var> out;
+    for (int i = generics; i < generics + users; ++i)
+    {
+        auto& e = entries[(size_t) i];
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("maker", e.maker); o->setProperty ("model", e.model); o->setProperty ("type", e.type);
+        juce::Array<juce::var> modes;
+        for (auto& m : e.modes)
+        {
+            auto* x = new juce::DynamicObject();
+            x->setProperty ("name", m.name); x->setProperty ("order", m.order);
+            juce::Array<juce::var> ch, def;
+            for (auto& c : m.channels) ch.add (c);
+            for (auto d : m.defaults) def.add (d);
+            x->setProperty ("channels", ch); x->setProperty ("defaults", def);
+            modes.add (juce::var (x));
+        }
+        o->setProperty ("modes", modes);
+        out.add (juce::var (o));
+    }
+    return out;
+}
+
+void Library::userFromVar (const juce::var& v)
+{
+    if (auto* list = v.getArray())
+        for (auto& x : *list)
+        {
+            LibraryEntry e;
+            e.maker = x["maker"].toString(); e.model = x["model"].toString(); e.type = x["type"].toString();
+            if (auto* modes = x["modes"].getArray())
+                for (auto& mv : *modes)
+                {
+                    Profile::Mode m;
+                    m.name = mv["name"].toString(); m.order = mv["order"].toString().toUpperCase();
+                    if (auto* ch = mv["channels"].getArray()) for (auto& c : *ch) m.channels.add (c.toString());
+                    if (auto* d = mv["defaults"].getArray()) for (auto& c : *d) m.defaults.push_back ((int) c);
+                    m.defaults.resize ((size_t) m.order.length(), 0);
+                    while (m.channels.size() < m.order.length()) m.channels.add ("Canal " + String (m.channels.size() + 1));
+                    if (m.order.isNotEmpty() && m.order.containsOnly ("DRGBWX")) e.modes.push_back (m);
+                }
+            if (! e.modes.empty() && e.model.isNotEmpty()) addUser (e);
+        }
 }
 
 int Library::makers() const

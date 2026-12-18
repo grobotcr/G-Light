@@ -34,7 +34,10 @@ private:
 class PatchPage : public juce::Component, private juce::ListBoxModel
 {
 public:
-    PatchPage (Show&, const Levels&, const Library&);
+    PatchPage (Show&, const Levels&, Library&);
+    bool keyPressed (const juce::KeyPress&) override;
+    void focusEntry (const juce::String& text);   // busca y selecciona una entrada
+    std::function<void()> onDelete, onLibraryChanged;
     void resized() override;
     void paint (juce::Graphics&) override;
     void refresh (int universes);     // cada cuadro (valores en vivo)
@@ -54,15 +57,17 @@ private:
     const Profile::Mode* mode() const;
 
     Show& show;
-    const Library& library;
+    Library& library;
     std::vector<int> results;
     PatchGrid grid;
     juce::ListBox list;
-    juce::TextEditor search, preview, customOrder, name, count, address, selName, selAddress, channels;
+    juce::TextEditor search, preview, customOrder, customNames, name, count, address, selName, selAddress, channels;
     juce::ComboBox modeBox, addUniverse, universe, selUniverse;
-    juce::Label hLib, hAdd, hSel, legend, lMode, lName, lCount, lU, lA, lOrder, lSelName, lSelU, lSelA, libInfo;
+    juce::Label hLib, hAdd, hSel, legend, lMode, lName, lCount, lU, lA, lOrder, lNames, lSelName, lSelU, lSelA, libInfo;
     juce::TextButton bAdd { juce::String::fromUTF8 ("＋ Añadir al patch") }, bApply { "Aplicar cambios" },
-        bRemove { "Retirar luminaria" };
+        bRemove { "Retirar luminaria" }, bSaveCustom { "Guardar en Mis luminarias" };
+    void saveCustom();
+    juce::StringArray customLabels() const;
     int universes = 0, selected = -1;
     size_t lastRig = 999999;
 };

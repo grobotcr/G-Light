@@ -136,6 +136,7 @@ void StageView::paint (Graphics& g)
 
 void StageView::mouseDown (const MouseEvent& e)
 {
+    if (auto* p = getParentComponent()) p->grabKeyboardFocus();
     auto p = toLogical (e.position);
     dragging = -1; moved = false; downAt = p;
     for (int i = (int) show.rig.size(); --i >= 0;)
@@ -334,6 +335,14 @@ MainComponent::MainComponent()
     }
     for (auto* c : std::initializer_list<Component*> { &deskPage, &showPage, &patchPage, &ioPage }) addChildComponent (c);
     patchPage.onChanged = [this] { fixtures.refresh(); rebuildChannels(); refreshDeck(); edited(); };
+    patchPage.onDelete = [this] { deleteFixtures(); };
+    fixtures.onDelete = [this] { deleteFixtures(); };
+    library.userFromVar (JSON::parse (userLibraryFile().loadFileAsString()));
+    patchPage.focusEntry ({});
+    patchPage.onLibraryChanged = [this] {
+        userLibraryFile().getParentDirectory().createDirectory();
+        userLibraryFile().replaceWithText (JSON::toString (library.userToVar()));
+    };
     bWizard.setColour (TextButton::textColourOffId, ui::lime);
     bStop.setColour (TextButton::buttonColourId, Colour (0xff4a2424));
     bBlack.setClickingTogglesState (false);
@@ -763,8 +772,55 @@ void MainComponent::timerCallback()
     if (dirty && Time::getMillisecondCounterHiRes() - lastSave > 2000) saveAutosave();
 }
 
+File MainComponent::userLibraryFile() const
+{
+    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("G-Light").getChildFile ("mis-luminarias.json");
+}
+
+void MainComponent::deleteFixtures()
+{
+    if (show.sel.empty()) return;
+    undoProject = show.project();
+    int n = (int) show.sel.size();
+    show.removeSelected();
+    selectionChanged();
+    refreshDeck();
+    patchPage.patchChanged();
+    edited();
+    log (String (n) + (n == 1 ? u8 (" luminaria retirada") : u8 (" luminarias retiradas")) + u8 (" · Ctrl+Z para deshacer"));
+}
+
+void MainComponent::undo()
+{
+    if (! undoProject) return;
+    show.load (*undoProject);
+    undoProject.reset();
+    show.sel.clear();
+    selectionChanged();
+    refreshDeck();
+    patchPage.patchChanged();
+    edited();
+    log (u8 ("Deshecho: luminarias restauradas"));
+}
+
+void MainComponent::importProfile (const Profile& p)
+{
+    LibraryEntry e;
+    e.maker = u8 ("Importado");
+    e.model = p.name.isNotEmpty() ? p.name : String ("Perfil");
+    e.type = u8 ("Perfil importado");
+    e.modes = p.modes;
+    library.addUser (e);
+    if (patchPage.onLibraryChanged) patchPage.onLibraryChanged();
+    setPage (3);
+    patchPage.focusEntry (e.model);
+    log (u8 ("Perfil agregado a Mis luminarias: ") + e.model);
+}
+
 bool MainComponent::keyPressed (const KeyPress& k)
 {
+    if (k == KeyPress ('z', ModifierKeys::commandModifier, 0)) { undo(); return true; }
+    if ((k == KeyPress::deleteKey || k == KeyPress::backspaceKey) && (page == 0 || page == 3) && ! show.sel.empty()) { deleteFixtures(); return true; }
     if (k == KeyPress ('s', ModifierKeys::commandModifier, 0)) { save (false); return true; }
     if (k == KeyPress ('s', ModifierKeys::commandModifier | ModifierKeys::shiftModifier, 0)) { save (true); return true; }
     if (k == KeyPress ('o', ModifierKeys::commandModifier, 0)) { openFile(); return true; }
@@ -851,10 +907,10 @@ void MainComponent::openPath (const File& file)
             return info ("Lightkey", u8 ("Lightkey guarda sus proyectos en un formato cerrado que no está documentado, así que no se puede leer directamente.\n\n"
                                          "Para traer tu trabajo: (1) exportá el patch como MVR si tu versión lo permite y abrilo aquí; "
                                          "(2) para cada escena, enviá Art-Net desde Lightkey a esta PC y usá «Capturar Art-Net» en el Escenario."));
-        if (ext == ".qxf") return profileDialog (std::make_shared<Profile> (parseQxf (file.loadFileAsString())));
+        if (ext == ".qxf") return importProfile (parseQxf (file.loadFileAsString()));
         juce::MemoryBlock bytes;
         file.loadFileAsData (bytes);
-        if (ext == ".gdtf") return profileDialog (std::make_shared<Profile> (parseGdtf (bytes)));
+        if (ext == ".gdtf") return importProfile (parseGdtf (bytes));
         if (ext == ".mvr") p = fromMvr (bytes);
         else
         {
@@ -1014,12 +1070,7 @@ int modesIndex (const QxfProfile& p, const String& name)
     return 0;
 }
 
-void MainComponent::removeFixtures()
-{
-    if (show.sel.empty() || locked()) return;
-    confirm (u8 ("Retirar luminarias"), u8 ("¿Retirar ") + String ((int) show.sel.size()) + u8 (" luces? Las escenas se conservan para el resto del patch."), "Retirar",
-             [this] { show.removeSelected(); selectionChanged(); refreshDeck(); edited(); });
-}
+void MainComponent::removeFixtures() { deleteFixtures(); }
 
 // ---------------------------------------------------------------- Escenas
 void MainComponent::wizardDialog()

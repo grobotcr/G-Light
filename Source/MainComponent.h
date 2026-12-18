@@ -60,9 +60,11 @@ public:
     explicit FixtureList (Show&);
     void resized() override { list.setBounds (getLocalBounds()); }
     void refresh() { list.updateContent(); list.repaint(); }
-    std::function<void()> onSelect;
+    std::function<void()> onSelect, onDelete;
 private:
     int getNumRows() override { return (int) show.rig.size(); }
+    void deleteKeyPressed (int) override { if (onDelete) onDelete(); }
+    void backgroundClicked (const juce::MouseEvent&) override {}
     void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool) override;
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
     Show& show;
@@ -122,6 +124,11 @@ private:
     void recordScene();
     void deleteScene();
     void removeFixtures();
+    void deleteFixtures();
+    void undo();
+    void importProfile (const Profile&);
+    juce::File userLibraryFile() const;
+    std::optional<Project> undoProject;
     void selectionChanged();
     void edited();
     void fire (const Target&);

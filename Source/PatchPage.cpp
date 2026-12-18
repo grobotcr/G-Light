@@ -187,7 +187,7 @@ void PatchGrid::mouseMove (const MouseEvent& e)
 }
 
 // ================================================================ Página
-PatchPage::PatchPage (Show& s, const Levels& l, const Library& lib) : show (s), library (lib), grid (s, l)
+PatchPage::PatchPage (Show& s, const Levels& l, Library& lib) : show (s), library (lib), grid (s, l)
 {
     auto label = [this] (Label& x, const char* t, float size = 12.0f, Colour c = ui::dim, bool bold = false) {
         x.setText (u8 (t), dontSendNotification);
@@ -205,6 +205,11 @@ PatchPage::PatchPage (Show& s, const Levels& l, const Library& lib) : show (s), 
     label (lU, "Universo");
     label (lA, u8 ("Dirección").toRawUTF8());
     label (lOrder, "Orden (D R G B W X)");
+    label (lNames, "Nombres (opcional)");
+    customNames.setTextToShowWhenEmpty (u8 ("Dimmer, Rojo, Verde, Azul, Estrobo…"), ui::dim);
+    customNames.onTextChange = [this] { entryChanged(); };
+    bSaveCustom.onClick = [this] { saveCustom(); };
+    setWantsKeyboardFocus (true);
     label (lSelName, "Nombre");
     label (lSelU, "Universo");
     label (lSelA, u8 ("Dirección").toRawUTF8());
@@ -212,7 +217,7 @@ PatchPage::PatchPage (Show& s, const Levels& l, const Library& lib) : show (s), 
     libInfo.setText (String ((int) library.all().size()) + u8 (" perfiles · ") + String (library.makers())
                      + u8 (" marcas · biblioteca abierta de QLC+"), dontSendNotification);
 
-    for (auto* c : std::initializer_list<Component*> { &grid, &list, &search, &preview, &customOrder, &name, &count, &address, &selName, &selAddress,
+    for (auto* c : std::initializer_list<Component*> { &grid, &list, &search, &preview, &customOrder, &customNames, &bSaveCustom, &name, &count, &address, &selName, &selAddress,
                                                         &channels, &modeBox, &addUniverse, &universe, &selUniverse, &bAdd, &bApply, &bRemove })
         addAndMakeVisible (c);
     list.setModel (this);
@@ -228,7 +233,7 @@ PatchPage::PatchPage (Show& s, const Levels& l, const Library& lib) : show (s), 
         t->setFont (mono (12.5f));
         t->setColour (TextEditor::backgroundColourId, Colour (0xff17191e));
     }
-    for (auto* t : { &customOrder, &name, &count, &address, &selName, &selAddress }) { t->setJustification (Justification::centredLeft); t->setIndents (8, 0); }
+    for (auto* t : { &customOrder, &customNames, &name, &count, &address, &selName, &selAddress }) { t->setJustification (Justification::centredLeft); t->setIndents (8, 0); }
     count.setInputRestrictions (3, "0123456789");
     address.setInputRestrictions (3, "0123456789");
     selAddress.setInputRestrictions (3, "0123456789");
@@ -245,15 +250,10 @@ PatchPage::PatchPage (Show& s, const Levels& l, const Library& lib) : show (s), 
     selName.onReturnKey = selAddress.onReturnKey = [this] { applySelection(); };
     bRemove.onClick = [this] {
         if (selected < 0 || selected >= (int) show.rig.size()) return;
-        confirm ("Retirar luminaria", u8 ("¿Retirar «") + show.rig[(size_t) selected].name + u8 ("» del patch? Las escenas se conservan para las demás luces."), "Retirar", [this] {
-            show.sel = { selected };
-            show.removeSelected();
-            selected = -1;
-            patchChanged();
-            if (onChanged) onChanged();
-        });
+        show.sel = { selected };
+        if (onDelete) onDelete();
     };
-    grid.onSelect = [this] (int i) { show.sel = { i }; selected = i; showSelection(); if (onChanged) onChanged(); };
+    grid.onSelect = [this] (int i) { show.sel = { i }; selected = i; showSelection(); grabKeyboardFocus(); if (onChanged) onChanged(); };
     grid.onEmpty = [this] (int c) {
         show.sel.clear(); selected = -1; showSelection();
         addUniverse.setSelectedItemIndex (grid.universe, dontSendNotification);
@@ -324,15 +324,17 @@ void PatchPage::entryChanged()
     auto* e = entry();
     auto* m = mode();
     bool custom = e != nullptr && e->generic && e->model.startsWith ("Personalizado");
-    customOrder.setVisible (custom);
-    lOrder.setVisible (custom);
+    bool wasCustom = customOrder.isVisible();
+    for (auto* c : std::initializer_list<Component*> { &customOrder, &lOrder, &customNames, &lNames, &bSaveCustom }) c->setVisible (custom);
+    if (wasCustom != custom) resized();
+    auto names = customLabels();
     String text;
     if (m != nullptr)
     {
         auto order = custom ? customOrder.getText().toUpperCase() : m->order;
         for (int k = 0; k < order.length(); ++k)
         {
-            auto label = custom ? String ("Canal ") + String (k + 1) : m->channels[k];
+            auto label = custom ? names[k] : m->channels[k];
             int def = custom || k >= (int) m->defaults.size() ? 0 : m->defaults[(size_t) k];
             text << String (k + 1).paddedLeft (' ', 3) << "  " << String::charToString (order[k]) << "  " << label
                  << (def ? u8 ("  (reposo ") + String (def) + ")" : String()) << "\n";
@@ -368,12 +370,64 @@ void PatchPage::addFixtures()
     StringArray labels;
     std::vector<int> defaults;
     if (! custom) { labels = m->channels; defaults = m->defaults; }
+    else labels = customLabels();
     try { show.add (name.getText().trim().isNotEmpty() ? name.getText().trim() : e->model, order, u, a, n, labels, defaults); }
     catch (const Error& err) { return info ("Patch", err.text() + u8 ("\nProbá otra dirección o tocá un canal libre en la grilla.")); }
     universe.setSelectedItemIndex (u);
     selected = show.sel.empty() ? -1 : *show.sel.begin();
     patchChanged();
     if (onChanged) onChanged();
+}
+
+StringArray PatchPage::customLabels() const
+{
+    auto order = customOrder.getText().toUpperCase();
+    auto names = StringArray::fromTokens (customNames.getText(), ",", "");
+    StringArray out;
+    for (int k = 0; k < order.length(); ++k)
+        out.add (k < names.size() && names[k].trim().isNotEmpty() ? names[k].trim() : "Canal " + String (k + 1));
+    return out;
+}
+
+void PatchPage::saveCustom()
+{
+    auto order = customOrder.getText().toUpperCase();
+    if (order.isEmpty()) return info ("Mis luminarias", u8 ("Escribí primero el orden de canales, por ejemplo DRGBWXX."));
+    form ("Guardar en Mis luminarias", u8 ("Queda guardada en esta PC y aparece en la biblioteca para usarla las veces que quieras."),
+          { { "maker", "Marca", "", {} }, { "model", "Modelo", name.getText().trim(), {} } }, { "Guardar", "Cancelar" },
+          [this, order] (int r, const Values& v) {
+              if (r != 1 || v.at ("model").isEmpty()) return;
+              LibraryEntry e;
+              e.maker = v.at ("maker").isNotEmpty() ? v.at ("maker") : u8 ("Mis luminarias");
+              e.model = v.at ("model");
+              e.type = u8 ("Personalizada");
+              Profile::Mode m;
+              m.name = String (order.length()) + " canales";
+              m.order = order;
+              m.channels = customLabels();
+              m.defaults.assign ((size_t) order.length(), 0);
+              e.modes.push_back (m);
+              library.addUser (e);
+              if (onLibraryChanged) onLibraryChanged();
+              focusEntry (e.model);
+          });
+}
+
+void PatchPage::focusEntry (const String& text)
+{
+    search.setText (text, false);
+    runSearch();
+    libInfo.setText (String ((int) library.all().size()) + u8 (" perfiles · ") + String (library.userCount()) + u8 (" mías · biblioteca abierta de QLC+"), dontSendNotification);
+}
+
+bool PatchPage::keyPressed (const KeyPress& k)
+{
+    if ((k == KeyPress::deleteKey || k == KeyPress::backspaceKey) && ! show.sel.empty())
+    {
+        if (onDelete) onDelete();
+        return true;
+    }
+    return false;
 }
 
 void PatchPage::showSelection()
@@ -486,7 +540,7 @@ void PatchPage::resized()
     row (lU, addUniverse);
     row (lCount, count);
     row (lName, name);
-    if (customOrder.isVisible()) row (lOrder, customOrder);
+    if (customOrder.isVisible()) { auto x = left.removeFromBottom (30); bSaveCustom.setBounds (x); left.removeFromBottom (5); row (lNames, customNames); row (lOrder, customOrder); }
     row (lMode, modeBox);
     hAdd.setBounds (left.removeFromBottom (18));
     left.removeFromBottom (4);
