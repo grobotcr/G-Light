@@ -31,11 +31,15 @@ public:
     void setData (const Universe&);
     bool ok() const { return healthy; }
     juce::String error() const;
+    juce::String stats() const;
 private:
     void run() override;
     bool open();
     void close();
     bool sendFrame (const Universe&);
+    void waitDrained (double deadlineMs);
+    std::atomic<double> fps { 0 };
+    std::atomic<int> errors { 0 };
     juce::String key;
     bool pro;
     juce::CriticalSection lock;

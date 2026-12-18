@@ -92,11 +92,7 @@ Frame timeline (const Cue& q, double ms, const Frame& initial)
     bool repeated = q.loop && ms >= q.end;
     if (q.loop && q.end > 0) ms = std::fmod (ms, q.end);
     else if (q.end > 0 && ms >= q.end)
-    {
-        Frame z = initial;
-        for (auto& r : z) std::fill (r.begin(), r.end(), 0);
-        return z;
-    }
+        return q.frames.back();   // al terminar, queda la última escena (no se apaga en pleno servicio)
     size_t lo = 0, hi = q.frames.size();
     if (! q.times.empty())
         while (lo + 1 < hi)

@@ -60,6 +60,7 @@ struct Api
     STATUS (WINAPI* write) (HANDLE_, LPVOID, DWORD, DWORD*) = nullptr;
     STATUS (WINAPI* latency) (HANDLE_, UCHAR) = nullptr;
     STATUS (WINAPI* timeouts) (HANDLE_, ULONG, ULONG) = nullptr;
+    STATUS (WINAPI* status) (HANDLE_, DWORD*, DWORD*, DWORD*) = nullptr;
 
     Api()
     {
@@ -69,7 +70,7 @@ struct Api
               && get (close, "FT_Close") && get (reset, "FT_ResetDevice") && get (baud, "FT_SetBaudRate")
               && get (chars, "FT_SetDataCharacteristics") && get (flow, "FT_SetFlowControl") && get (clrRts, "FT_ClrRts")
               && get (purge, "FT_Purge") && get (breakOn, "FT_SetBreakOn") && get (breakOff, "FT_SetBreakOff")
-              && get (write, "FT_Write") && get (latency, "FT_SetLatencyTimer") && get (timeouts, "FT_SetTimeouts");
+              && get (write, "FT_Write") && get (latency, "FT_SetLatencyTimer") && get (timeouts, "FT_SetTimeouts") && get (status, "FT_GetStatus");
     }
 };
 
@@ -268,21 +269,56 @@ bool UsbDmx::sendFrame (const Universe& u)
 #endif
 }
 
+// Espera a que el controlador termine de entregar la trama al chip. El FT232R tiene además
+// un búfer interno de 256 bytes (~11 ms a 250 kbaud), así que después hay que esperar ese margen.
+void UsbDmx::waitDrained (double deadlineMs)
+{
+    for (;;)
+    {
+        bool empty = true;
+#if JUCE_WINDOWS
+        if (impl->ft)
+        {
+            DWORD rx = 0, tx = 0, ev = 0;
+            if (d2xx::api().status (impl->ft, &rx, &tx, &ev) == 0) empty = tx == 0;
+        }
+        else if (impl->com != INVALID_HANDLE_VALUE)
+        {
+            COMSTAT st {};
+            DWORD errs = 0;
+            if (ClearCommError (impl->com, &errs, &st)) empty = st.cbOutQue == 0;
+        }
+#else
+        if (impl->fd >= 0) tcdrain (impl->fd);
+#endif
+        if (empty || juce::Time::getMillisecondCounterHiRes() > deadlineMs) return;
+        juce::Thread::sleep (1);
+    }
+}
+
+String UsbDmx::stats() const
+{
+    return String (fps.load(), 0) + " tramas/s" + (errors.load() ? String::fromUTF8 (" · ") + String (errors.load()) + " errores" : String());
+}
+
 void UsbDmx::run()
 {
 #if JUCE_WINDOWS
     timeBeginPeriod (1);
+    SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 #endif
-    double nextTry = 0;
+    double nextTry = 0, windowStart = juce::Time::getMillisecondCounterHiRes();
+    int frames = 0, failedInRow = 0;
     while (! threadShouldExit())
     {
         auto t0 = juce::Time::getMillisecondCounterHiRes();
         if (! healthy)
         {
-            if (t0 < nextTry) { juce::Thread::sleep (50); continue; }
-            nextTry = t0 + 2000;
+            if (t0 < nextTry) { juce::Thread::sleep (20); continue; }
+            nextTry = t0 + 1000;
             if (! open()) continue;
             healthy = true;
+            failedInRow = 0;
             lastError = {};
         }
         Universe u;
@@ -292,12 +328,30 @@ void UsbDmx::run()
         }
         if (! sendFrame (u))
         {
-            lastError = String::fromUTF8 ("Interfaz USB desconectada o en uso por otro programa");
-            close();
+            ++errors;
+            // Un error aislado no corta la salida: se reintenta en la próxima trama.
+            if (++failedInRow >= 20)
+            {
+                lastError = String::fromUTF8 ("Interfaz USB desconectada o en uso por otro programa");
+                close();
+            }
+            juce::Thread::sleep (5);
             continue;
         }
-        // 513 bytes a 250 kbaud tardan ~23 ms: una trama cada 30 ms (~33 por segundo).
-        while (! threadShouldExit() && juce::Time::getMillisecondCounterHiRes() - t0 < 30) juce::Thread::sleep (1);
+        failedInRow = 0;
+        // Antes del próximo break: la trama tiene que haber salido completa por el cable.
+        // 513 bytes a 250 kbaud = 22,6 ms; luego el búfer interno del chip (~11 ms).
+        waitDrained (t0 + 80);
+        auto drained = juce::Time::getMillisecondCounterHiRes();
+        while (! threadShouldExit())
+        {
+            auto now = juce::Time::getMillisecondCounterHiRes();
+            if (now - t0 >= (pro ? 25.0 : 36.0) && (pro || now - drained >= 12.0)) break;
+            juce::Thread::sleep (1);
+        }
+        ++frames;
+        auto now = juce::Time::getMillisecondCounterHiRes();
+        if (now - windowStart >= 1000) { fps = frames * 1000.0 / (now - windowStart); frames = 0; windowStart = now; }
     }
 #if JUCE_WINDOWS
     timeEndPeriod (1);

@@ -90,7 +90,7 @@ static void showTests()
     q.frames = { { { 100 } }, { { 200 } } };
     q.times = { 0, 200 }; q.fades = { 0, 100 }; q.end = 400;
     CHECK (timeline (q, 250, { { 0 } })[0][0] == 150);
-    CHECK (timeline (q, 400, { { 0 } })[0][0] == 0);
+    CHECK (timeline (q, 400, { { 0 } })[0][0] == 200);
     q.loop = true;
     CHECK (timeline (q, 410, { { 0 } })[0][0] == 100);
 

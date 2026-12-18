@@ -300,6 +300,10 @@ String Engine::status (int u)
         {
             if (failures[u] > 3) return String::fromUTF8 ("⚠ ") + errors[u];
             String t = x.mode != Out::off ? String::fromUTF8 ("● ") + x.describe() + " U" + String (x.netUniverse()) : String();
+            if (x.mode == Out::usb || x.mode == Out::opendmx)
+                if (auto it = usb.find ((x.mode == Out::usb ? "pro|" : "open|") + x.port); it != usb.end())
+                    t = it->second->ok() ? String::fromUTF8 ("● ") + x.describe() + String::fromUTF8 (" · ") + it->second->stats()
+                                         : String::fromUTF8 ("⚠ ") + it->second->error();
             if (x.input) t << (t.isEmpty() ? "" : String::fromUTF8 (" · ")) << (listener && listener->ok() ? "entrada activa" : String::fromUTF8 ("⚠ entrada sin puerto 6454"));
             return t;
         }
