@@ -212,6 +212,15 @@ static void deskShowTests()
     CHECK (tl.blockAt (500) == 0 && tl.blockAt (1500) == 1 && tl.blockAt (2500) == -1 && tl.length() == 2000);
     show.play (0);
     CHECK (show.playing == 0 && show.active == 0);
+    show.record ("C", "#111111");
+    show.bindings["N1/1"] = Target { 2, {} };
+    show.moveCue (2, 0);
+    CHECK (show.cues[0].name == "C" && show.bindings["N1/1"].cue == 0 && show.shows[0].blocks[0].cue == 1);
+    show.duplicateCue (0);
+    CHECK (show.cues[1].name.startsWith ("C") && show.shows[0].blocks[1].cue == 3);
+    show.renameCue (1, "Nueva");
+    show.deleteCue (1); show.deleteCue (0);
+    CHECK (show.cues.size() == 2 && show.cues[0].name == "A" && show.shows[0].blocks[0].cue == 0);
     show.active = 1; show.deleteActive();
     CHECK (show.shows[0].blocks.size() == 1 && show.playing == -1);
     auto json = fromJson (juce::JSON::parse (juce::JSON::toString (toJson (show.project()))));

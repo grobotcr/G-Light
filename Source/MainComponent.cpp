@@ -213,7 +213,7 @@ int CueDeck::heightFor (int width) const
 {
     int cols = jmax (1, width / 150);
     int rows = ((int) show.cues.size() + cols - 1) / cols;
-    return 8 + rows * 72;
+    return 8 + rows * 72 + 20;
 }
 
 void CueDeck::paint (Graphics& g)
@@ -248,12 +248,34 @@ void CueDeck::paint (Graphics& g)
         g.setFont (ui::font (14));
         g.drawText (u8 ("Sin escenas · usá ✦ Crear escenas o ＋ Capturar escena"), getLocalBounds(), Justification::centred);
     }
+    else
+    {
+        g.setColour (ui::dim.withAlpha (0.6f));
+        g.setFont (ui::font (11));
+        g.drawText (u8 ("Clic derecho o doble clic en una escena: renombrar, color, duplicar, actualizar, mover"),
+                    getLocalBounds().removeFromBottom (18).withTrimmedLeft (8), Justification::left);
+    }
+}
+
+int CueDeck::tileAt (Point<int> p) const
+{
+    for (int i = 0; i < (int) show.cues.size(); ++i)
+        if (tile (i).contains (p)) return i;
+    return -1;
 }
 
 void CueDeck::mouseDown (const MouseEvent& e)
 {
-    for (int i = 0; i < (int) show.cues.size(); ++i)
-        if (tile (i).contains (e.getPosition()) && onGo) return onGo (i);
+    int i = tileAt (e.getPosition());
+    if (i < 0) return;
+    if (e.mods.isPopupMenu()) { if (onMenu) onMenu (i); return; }
+    if (onGo) onGo (i);
+}
+
+void CueDeck::mouseDoubleClick (const MouseEvent& e)
+{
+    int i = tileAt (e.getPosition());
+    if (i >= 0 && onMenu) onMenu (i);
 }
 
 // ================================================================ Lista de luminarias
@@ -392,6 +414,7 @@ MainComponent::MainComponent()
     fixtures.onSelect = stage.onSelect = [this] { selectionChanged(); };
     stage.onMoved = [this] { dirty = true; };
     deck.onGo = [this] (int i) { show.go (i); refreshDeck(); };
+    deck.onMenu = [this] (int i) { cueMenu (i); };
     deck.label = [this] (int i) {
         String key = u8 ("—");
         for (auto& [k, t] : show.bindings) if (t.cue == i) { key = k; break; }
@@ -1109,6 +1132,64 @@ void MainComponent::deleteScene()
     if (show.active < 0) return info ("Eliminar", u8 ("Activá la escena que querés eliminar."));
     confirm ("Eliminar escena", u8 ("¿Eliminar «") + show.cues[(size_t) show.active].name + u8 ("» y sus asignaciones MIDI?"), "Eliminar",
              [this] { show.deleteActive(); refreshDeck(); edited(); });
+}
+
+void MainComponent::renameScene (int i)
+{
+    if (i < 0 || i >= (int) show.cues.size()) return;
+    form ("Renombrar escena", {}, { { "name", "Nombre", show.cues[(size_t) i].name, {} } }, { "Guardar", "Cancelar" },
+          [this, i] (int r, const Values& v) {
+              if (r != 1 || v.at ("name").isEmpty()) return;
+              show.renameCue (i, v.at ("name"));
+              refreshDeck(); edited();
+          });
+}
+
+void MainComponent::cueMenu (int i)
+{
+    if (i < 0 || i >= (int) show.cues.size()) return;
+    PopupMenu colors;
+    const std::pair<const char*, const char*> palette[] = { { "Azul", "#598ff1" }, { "Celeste", "#37b7ff" }, { "Verde", "#12bca1" }, { "Lima", "#c8f577" },
+                                                           { "Amarillo", "#ffd24a" }, { "Naranja", "#ff893a" }, { "Rojo", "#ff4b4b" }, { "Rosa", "#ff5fd2" },
+                                                           { "Violeta", "#a385ff" }, { "Blanco", "#e8e8e8" } };
+    int id = 100;
+    for (auto& [n, c] : palette)
+    {
+        PopupMenu::Item it (n);
+        it.itemID = id++;
+        it.colour = Colour (0xff000000 | parseHex (c));
+        colors.addItem (it);
+    }
+    PopupMenu m;
+    m.addSectionHeader (show.cues[(size_t) i].name);
+    m.addItem (1, "Renombrar");
+    m.addSubMenu ("Color", colors);
+    m.addItem (2, "Duplicar");
+    m.addItem (3, u8 ("Actualizar con lo que se ve ahora"));
+    m.addSeparator();
+    m.addItem (4, u8 ("Mover a la izquierda"), i > 0);
+    m.addItem (5, u8 ("Mover a la derecha"), i + 1 < (int) show.cues.size());
+    m.addSeparator();
+    m.addItem (6, "Eliminar");
+    m.showMenuAsync (PopupMenu::Options(), [this, i] (int r) {
+        if (r == 1) return renameScene (i);
+        if (r == 2) show.duplicateCue (i);
+        else if (r == 3)
+            return confirm ("Actualizar escena", u8 ("¿Reemplazar «") + show.cues[(size_t) i].name + u8 ("» con el estado actual de las luces?"), "Actualizar",
+                            [this, i] { show.updateCue (i); refreshDeck(); edited(); log (u8 ("Escena actualizada")); });
+        else if (r == 4) show.moveCue (i, i - 1);
+        else if (r == 5) show.moveCue (i, i + 1);
+        else if (r == 6)
+            return confirm ("Eliminar escena", u8 ("¿Eliminar «") + show.cues[(size_t) i].name + u8 ("» y sus asignaciones MIDI?"), "Eliminar",
+                            [this, i] { show.deleteCue (i); refreshDeck(); edited(); });
+        else if (r >= 100 && r < 110)
+        {
+            const char* hex[] = { "#598ff1", "#37b7ff", "#12bca1", "#c8f577", "#ffd24a", "#ff893a", "#ff4b4b", "#ff5fd2", "#a385ff", "#e8e8e8" };
+            show.recolorCue (i, hex[r - 100]);
+        }
+        else return;
+        refreshDeck(); edited();
+    });
 }
 
 void MainComponent::captureArtNet()

@@ -46,7 +46,9 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     int heightFor (int width) const;
-    std::function<void (int)> onGo;
+    std::function<void (int)> onGo, onMenu;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    int tileAt (juce::Point<int>) const;
     std::function<juce::String (int)> label;
 private:
     juce::Rectangle<int> tile (int i) const;
@@ -123,6 +125,8 @@ private:
     void captureArtNet();
     void recordScene();
     void deleteScene();
+    void cueMenu (int i);
+    void renameScene (int i);
     void removeFixtures();
     void deleteFixtures();
     void undo();

@@ -329,11 +329,18 @@ void Show::addCue (Cue q)
 
 void Show::deleteActive()
 {
+    int i;
+    { const juce::ScopedLock sl (lock); i = active; }
+    if (i >= 0) deleteCue (i);
+}
+
+void Show::deleteCue (int i)
+{
     {
         const juce::ScopedLock sl (lock);
-        int i = active;
-        if (i < 0) return;
-        manual();
+        if (i < 0 || i >= (int) cues.size()) return;
+        if (active == i) manual();
+        else if (active > i) --active;
         cues.erase (cues.begin() + i);
         for (auto& tl : shows)
         {
@@ -351,6 +358,77 @@ void Show::deleteActive()
     }
     notify();
 }
+
+void Show::renameCue (int i, const String& name)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size() || name.trim().isEmpty()) return;
+        cues[(size_t) i].name = name.trim();
+    }
+    notify();
+}
+
+void Show::recolorCue (int i, const String& color)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size()) return;
+        cues[(size_t) i].color = color;
+    }
+    notify();
+}
+
+void Show::duplicateCue (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size()) return;
+        auto q = cues[(size_t) i];
+        q.name << String::fromUTF8 (" (copia)");
+        cues.insert (cues.begin() + i + 1, q);
+        auto shift = [i] (int c) { return c > i ? c + 1 : c; };
+        if (active > i) ++active;
+        for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = shift (b.cue);
+        for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = shift (t.cue);
+    }
+    notify();
+}
+
+void Show::moveCue (int from, int to)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        int n = (int) cues.size();
+        if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+        auto q = cues[(size_t) from];
+        cues.erase (cues.begin() + from);
+        cues.insert (cues.begin() + to, q);
+        auto map = [from, to] (int c) {
+            if (c == from) return to;
+            if (from < to && c > from && c <= to) return c - 1;
+            if (to < from && c >= to && c < from) return c + 1;
+            return c;
+        };
+        if (active >= 0) active = map (active);
+        for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = map (b.cue);
+        for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = map (t.cue);
+    }
+    notify();
+}
+
+void Show::updateCue (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size()) return;
+        auto& q = cues[(size_t) i];
+        q.frames = { now };
+        q.times.clear(); q.fades.clear(); q.end = 0; q.loop = false;
+    }
+    notify();
+}
+
 
 bool Show::samePatch (const Rig& other) const
 {

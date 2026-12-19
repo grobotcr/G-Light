@@ -62,6 +62,12 @@ public:
     void record (const juce::String& name, const juce::String& color);
     void create (const juce::String& name, const juce::StringArray& palette, double level, double beats, double fade, const juce::String& kind);
     void deleteActive();
+    void deleteCue (int i);
+    void renameCue (int i, const juce::String& name);
+    void recolorCue (int i, const juce::String& color);
+    void duplicateCue (int i);
+    void moveCue (int from, int to);
+    void updateCue (int i);   // reemplaza la escena con el estado actual
     void addCue (Cue);
     void merge (const Project&);   // escena independiente con el mismo patch
     bool samePatch (const Rig&) const;
