@@ -1336,7 +1336,8 @@ void MainComponent::songToShow()
         auto file = fc.getResult();
         if (! file.existsAsFile()) return;
         log (u8 ("Analizando «") + file.getFileNameWithoutExtension() + u8 ("»… (tempo y partes de la canción)"));
-        Thread::launch ([sp = Component::SafePointer<MainComponent> (this), file] {
+        Component::SafePointer<MainComponent> safe (this);
+        Thread::launch ([sp = safe, file] {
             auto a = analyzeSong (file);
             MessageManager::callAsync ([sp, file, a] {
                 if (sp == nullptr) return;
