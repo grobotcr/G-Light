@@ -124,8 +124,12 @@ juce::StringArray WebServer::urls() const
     for (auto& a : juce::IPAddress::getAllAddresses (false))
     {
         auto t = a.toString();
-        if (t.startsWith ("127.") || t.startsWith ("169.254.")) continue;
-        out.add ("http://" + t + ":" + String (listenPort));
+        auto parts = juce::StringArray::fromTokens (t, ".", "");
+        if (parts.size() != 4) continue;
+        int b0 = parts[0].getIntValue(), b1 = parts[1].getIntValue();
+        // Solo direcciones de red local (no multicast 224.x, no 127.x ni 169.254.x)
+        bool local = b0 == 10 || (b0 == 172 && b1 >= 16 && b1 <= 31) || (b0 == 192 && b1 == 168);
+        if (local) out.add ("http://" + t + ":" + String (listenPort));
     }
     return out;
 }

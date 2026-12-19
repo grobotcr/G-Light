@@ -1287,7 +1287,8 @@ void MainComponent::applyWeb (bool on, int port, const String& pin)
     settings().setValue ("webPin", pin);
     if (! on) { web.stop(); return log ("Control web apagado"); }
     if (! web.start (port, pin)) return info ("Control web", "No se pudo abrir el puerto " + String (port) + u8 (". Probá otro (por ejemplo 8090)."));
-    log (u8 ("Control web: ") + web.urls().joinIntoString ("  "));
+    auto list = web.urls();
+    log (list.isEmpty() ? u8 ("Control web activo, pero esta PC no tiene IP de red local") : u8 ("Control web: ") + list.joinIntoString ("  "));
 }
 
 IOPage::State MainComponent::ioState()

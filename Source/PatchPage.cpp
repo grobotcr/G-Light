@@ -1,4 +1,5 @@
 #include "PatchPage.h"
+#include "CustomFixture.h"
 
 namespace gl
 {
@@ -209,6 +210,22 @@ PatchPage::PatchPage (Show& s, const Levels& l, Library& lib) : show (s), librar
     customNames.setTextToShowWhenEmpty (u8 ("Dimmer, Rojo, Verde, Azul, Estrobo…"), ui::dim);
     customNames.onTextChange = [this] { entryChanged(); };
     bSaveCustom.onClick = [this] { saveCustom(); };
+    addAndMakeVisible (bCreate);
+    addAndMakeVisible (bEdit);
+    bCreate.setColour (TextButton::textColourOffId, ui::lime);
+    auto saved = [this] (LibraryEntry e) {
+        library.addUser (e, editMaker, editModel);
+        editMaker = {}; editModel = {};
+        if (onLibraryChanged) onLibraryChanged();
+        focusEntry (e.model);
+    };
+    bCreate.onClick = [this, saved] { editMaker = {}; editModel = {}; openCustomFixtureEditor (nullptr, saved); };
+    bEdit.onClick = [this, saved] {
+        auto* e = entry();
+        if (e == nullptr || ! e->user) return;
+        editMaker = e->maker; editModel = e->model;
+        openCustomFixtureEditor (e, saved);
+    };
     setWantsKeyboardFocus (true);
     label (lSelName, "Nombre");
     label (lSelU, "Universo");
@@ -303,6 +320,7 @@ void PatchPage::paintListBoxItem (int row, Graphics& g, int w, int h, bool selec
     g.drawText (e.model, 10, 2, w - 14, h / 2, Justification::bottomLeft, true);
     g.setColour (ui::dim);
     g.setFont (ui::font (11));
+    if (e.user) { g.setColour (ui::lime.withAlpha (0.8f)); g.fillEllipse ((float) w - 14, (float) h / 2 - 3, 6, 6); g.setColour (ui::dim); }
     g.drawText (e.maker + (e.type.isNotEmpty() && ! e.generic ? u8 (" · ") + e.type : String()) + u8 (" · ") + String ((int) e.modes.size())
                     + (e.modes.size() == 1 ? " modo" : " modos"), 10, h / 2, w - 14, h / 2 - 2, Justification::topLeft, true);
 }
@@ -322,6 +340,7 @@ void PatchPage::selectedRowsChanged (int)
 void PatchPage::entryChanged()
 {
     auto* e = entry();
+    bEdit.setEnabled (e != nullptr && e->user);
     auto* m = mode();
     bool custom = e != nullptr && e->generic && e->model.startsWith ("Personalizado");
     bool wasCustom = customOrder.isVisible();
@@ -546,6 +565,11 @@ void PatchPage::resized()
     left.removeFromBottom (4);
     auto prevArea = left.removeFromBottom (jmin (170, left.getHeight() / 3));
     preview.setBounds (prevArea);
+    left.removeFromBottom (6);
+    auto actions = left.removeFromBottom (32);
+    bEdit.setBounds (actions.removeFromRight (90));
+    actions.removeFromRight (6);
+    bCreate.setBounds (actions);
     left.removeFromBottom (6);
     list.setBounds (left);
 

@@ -65,10 +65,12 @@ private:
     juce::ComboBox modeBox, addUniverse, universe, selUniverse;
     juce::Label hLib, hAdd, hSel, legend, lMode, lName, lCount, lU, lA, lOrder, lNames, lSelName, lSelU, lSelA, libInfo;
     juce::TextButton bAdd { juce::String::fromUTF8 ("＋ Añadir al patch") }, bApply { "Aplicar cambios" },
-        bRemove { "Retirar luminaria" }, bSaveCustom { "Guardar en Mis luminarias" };
+        bRemove { "Retirar luminaria" }, bSaveCustom { "Guardar en Mis luminarias" },
+        bCreate { juce::String::fromUTF8 ("＋ Crear luminaria") }, bEdit { "Editar" };
     void saveCustom();
     juce::StringArray customLabels() const;
     int universes = 0, selected = -1;
+    juce::String editMaker, editModel;
     size_t lastRig = 999999;
 };
 }

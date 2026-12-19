@@ -8,7 +8,7 @@ struct LibraryEntry
 {
     juce::String maker, model, type;
     std::vector<Profile::Mode> modes;
-    bool generic = false;
+    bool generic = false, user = false;
     juce::String title() const { return generic ? model : maker + u8sep() + model; }
     static juce::String u8sep() { return juce::String::fromUTF8 (" · "); }
 };
@@ -21,7 +21,7 @@ public:
     std::vector<int> search (const juce::String& text, int limit = 400) const;
     int makers() const;
     // Mis luminarias: perfiles creados o importados por el usuario (se guardan aparte)
-    void addUser (LibraryEntry);
+    void addUser (LibraryEntry, const juce::String& replaceMaker = {}, const juce::String& replaceModel = {});
     juce::var userToVar() const;
     void userFromVar (const juce::var&);
     int userCount() const { return users; }

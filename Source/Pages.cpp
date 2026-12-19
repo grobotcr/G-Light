@@ -768,7 +768,8 @@ void IOPage::load (const State& s)
     webPin.setText (s.webPin, false);
     webUrls.setColour (Label::textColourId, s.web ? ui::lime : ui::dim);
     webUrls.setText (s.web && ! s.webUrls.isEmpty() ? u8 ("Abrí en el celular (misma red Wi-Fi): ") + s.webUrls.joinIntoString ("   ")
-                                                     : u8 ("Apagado. Al activarlo, Windows puede pedir permiso de red: aceptá en redes privadas."), dontSendNotification);
+                                                     : s.web ? u8 ("Activo, pero esta PC no tiene IP de red local (¿está conectada al Wi-Fi o al cable de red?).")
+                                                             : u8 ("Apagado. Al activarlo, Windows puede pedir permiso de red: aceptá en redes privadas."), dontSendNotification);
     toggleQlc.setButtonText (s.qlcConnected ? "Desconectar consola virtual" : "Conectar a la consola virtual");
     layoutContent();
 }
@@ -842,11 +843,7 @@ void IOPage::layoutContent()
     webUrls.setBounds (0, y, w, 22);
     y += 44;
 
-    hQlc.setBounds (0, y, 300, 20); y += 24;
-    qlcNote.setBounds (0, y, w, 20); y += 28;
-    launchQlc.setBounds (0, y, 240, 32);
-    toggleQlc.setBounds (248, y, 240, 32);
-    y += 50;
+    for (auto* c : std::initializer_list<Component*> { &hQlc, &qlcNote, &launchQlc, &toggleQlc }) c->setVisible (false);
     content.setSize (w, y);
 }
 }

@@ -1,7 +1,7 @@
-G-LIGHT 1.3.1 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+G-LIGHT 1.3.2 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
 
 INSTALAR
-- Instalador: ejecutá G-Light-1.3.1-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.3.2-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -24,9 +24,12 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
   También podés arrastrar el archivo sobre la ventana.
 
 NOVEDADES 1.3.1
-- Mis luminarias: si tu luminaria no está, elegí "Personalizado", escribí el orden y los
-  nombres de canal, y tocá "Guardar en Mis luminarias". Abrir un .qxf o .gdtf también
-  la agrega ahí.
+- Mis luminarias: si tu luminaria no está, tocá "＋ Crear luminaria" (debajo de la
+  biblioteca), indicá la cantidad de canales (hasta 512) y, para cada canal, su tipo,
+  nombre y valor de reposo. "Editar" modifica una de Mis luminarias. Abrir un .qxf o
+  .gdtf también la agrega ahí.
+- Se quitó la sección QLC+ de Entradas/Salidas (los archivos de QLC+ se abren con Abrir).
+- El control web muestra solo la IP de la red local.
 - Suprimir borra las luminarias seleccionadas (en Patch y universos o en el Escenario).
   Ctrl+Z deshace el último borrado.
 

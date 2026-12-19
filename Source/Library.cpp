@@ -12,7 +12,7 @@ static LibraryEntry generic (const char* title, const char* order, juce::StringA
     e.model = String::fromUTF8 (title);
     e.type = String::fromUTF8 ("Genérico");
     Profile::Mode m;
-    m.name = String (strlen (order)) + " canales";
+    m.name = String::fromUTF8 ("Estándar");
     m.order = order;
     m.channels = labels;
     m.defaults.assign ((size_t) labels.size(), 0);
@@ -30,7 +30,6 @@ void Library::load (const void* data, size_t size)
     entries.push_back (generic ("PAR DRGBW (5 canales)", "DRGBW", { "Dimmer", "Rojo", "Verde", "Azul", "Blanco" }));
     entries.push_back (generic ("PAR DRGBW + estrobo, modo y velocidad (8 canales)", "DRGBWXXX", { "Dimmer", "Rojo", "Verde", "Azul", "Blanco", "Estrobo", "Modo", "Velocidad" }));
     entries.push_back (generic ("COB blanco (6 canales)", "DXXXXX", { "Dimmer", "Aux 2", "Aux 3", "Aux 4", "Aux 5", "Aux 6" }));
-    entries.push_back (generic ("Personalizado (escribí el orden)", "X", { "Canal 1" }));
     generics = (int) entries.size();
     users = 0;
     if (data == nullptr || size == 0) return;
@@ -79,11 +78,16 @@ std::vector<int> Library::search (const String& text, int limit) const
     return out;
 }
 
-void Library::addUser (LibraryEntry e)
+void Library::addUser (LibraryEntry e, const String& replaceMaker, const String& replaceModel)
 {
     e.generic = false;
+    e.user = true;
     for (int i = generics; i < generics + users; ++i)
-        if (entries[(size_t) i].maker == e.maker && entries[(size_t) i].model == e.model) { entries[(size_t) i] = e; return; }
+    {
+        auto& x = entries[(size_t) i];
+        if ((x.maker == e.maker && x.model == e.model) || (replaceModel.isNotEmpty() && x.maker == replaceMaker && x.model == replaceModel))
+        { x = e; return; }
+    }
     entries.insert (entries.begin() + generics + users, e);
     ++users;
 }
