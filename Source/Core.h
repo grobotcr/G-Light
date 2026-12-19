@@ -45,6 +45,7 @@ struct Cue
     std::vector<double> times, fades;          // secuencias con tiempos absolutos (ms)
     double end = 0;
     bool loop = false;
+    int page = 0;                              // página (pestaña) del banco de escenas
     bool timed() const { return ! times.empty() || fadeMs.has_value(); }
 };
 
@@ -69,6 +70,8 @@ struct Timeline
     juce::String name = "Show";
     std::vector<Block> blocks;
     bool loop = false;
+    juce::String audio;                // canción asociada (ruta del archivo)
+    double bpm = 0;                    // tempo del show (0 = el global)
     double length() const { double e = 0; for (auto& b : blocks) e = juce::jmax (e, b.end()); return e; }
     int blockAt (double ms) const;
 };
@@ -79,6 +82,7 @@ struct Project
     std::vector<Cue> cues;
     std::vector<Timeline> shows;
     Bindings bindings;
+    juce::StringArray pages { "General" };
     double bpm = 120;
     bool sceneOnly = false;
     juce::String report;

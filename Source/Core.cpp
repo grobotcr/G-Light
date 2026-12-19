@@ -315,6 +315,7 @@ var toJson (const Project& p)
         for (auto& f : q.frames) frames.add (frameJson (f));
         o->setProperty ("frames", frames);
         o->setProperty ("beats", q.beats); o->setProperty ("fade", q.fade);
+        if (q.page) o->setProperty ("page", q.page);
         if (q.fadeMs) o->setProperty ("fadeMs", *q.fadeMs);
         if (! q.times.empty())
         {
@@ -329,6 +330,8 @@ var toJson (const Project& p)
         auto* o = new juce::DynamicObject();
         o->setProperty ("name", tl.name);
         o->setProperty ("loop", tl.loop);
+        if (tl.audio.isNotEmpty()) o->setProperty ("audio", tl.audio);
+        if (tl.bpm > 0) o->setProperty ("bpm", tl.bpm);
         juce::Array<var> blocks;
         for (auto& bl : tl.blocks)
         {
@@ -340,6 +343,7 @@ var toJson (const Project& p)
         shows.add (var (o));
     }
     root->setProperty ("shows", shows);
+    { juce::Array<var> pg; for (auto& x : p.pages) pg.add (x); root->setProperty ("pages", pg); }
     auto* b = new juce::DynamicObject();
     for (auto& [k, t] : p.bindings)
         b->setProperty (k, t.cue >= 0 ? var (t.cue) : var (t.action));
@@ -409,6 +413,7 @@ Project fromJson (const var& d)
         q.name = v["name"].toString();
         q.color = v["color"].toString();
         q.beats = num (v["beats"], -1); q.fade = num (v["fade"], -1);
+        q.page = juce::jmax (0, (int) num (v["page"], 0));
         if (auto* fr = v["frames"].getArray()) for (auto& f : *fr) q.frames.push_back (frameFrom (f));
         if (! v["fadeMs"].isVoid()) q.fadeMs = num (v["fadeMs"], -1);
         if (! v["times"].isVoid())
@@ -426,6 +431,8 @@ Project fromJson (const var& d)
             Timeline tl;
             tl.name = v["name"].toString();
             tl.loop = (bool) v["loop"];
+            tl.audio = v["audio"].toString();
+            tl.bpm = num (v["bpm"], 0);
             if (auto* blocks = v["blocks"].getArray())
                 for (auto& x : *blocks)
                 {
@@ -443,6 +450,9 @@ Project fromJson (const var& d)
             if (isInt (prop.value)) t.cue = (int) prop.value; else t.action = prop.value.toString();
             p.bindings[prop.name.toString()] = t;
         }
+    if (auto* pg = d["pages"].getArray()) { p.pages.clear(); for (auto& x : *pg) p.pages.add (x.toString()); }
+    if (p.pages.isEmpty()) p.pages.add ("General");
+    for (auto& q : p.cues) if (q.page >= p.pages.size()) q.page = 0;
     p.bpm = juce::jlimit (30.0, 300.0, num (d["bpm"], 120));
     p.sceneOnly = d["kind"].toString() == "scene";
     p.report = d["report"].toString();

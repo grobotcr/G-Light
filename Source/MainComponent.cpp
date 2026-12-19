@@ -202,6 +202,14 @@ void ColourWheel::pick (const MouseEvent& e)
 }
 
 // ================================================================ Banco de escenas
+std::vector<int> CueDeck::visible() const
+{
+    std::vector<int> v;
+    for (int i = 0; i < (int) show.cues.size(); ++i)
+        if (page < 0 || show.cues[(size_t) i].page == page) v.push_back (i);
+    return v;
+}
+
 Rectangle<int> CueDeck::tile (int i) const
 {
     int cols = columns(), gap = 8;
@@ -212,16 +220,18 @@ Rectangle<int> CueDeck::tile (int i) const
 int CueDeck::heightFor (int width) const
 {
     int cols = jmax (1, width / 150);
-    int rows = ((int) show.cues.size() + cols - 1) / cols;
+    int rows = ((int) visible().size() + cols - 1) / cols;
     return 8 + rows * 72 + 20;
 }
 
 void CueDeck::paint (Graphics& g)
 {
-    for (int i = 0; i < (int) show.cues.size(); ++i)
+    auto vis = visible();
+    for (int pos = 0; pos < (int) vis.size(); ++pos)
     {
+        int i = vis[(size_t) pos];
         auto& q = show.cues[(size_t) i];
-        auto r = tile (i).toFloat();
+        auto r = tile (pos).toFloat();
         auto c = Colour (0xff000000 | parseHex (q.color));
         bool on = i == show.active;
         g.setColour (on ? c.withAlpha (0.28f).overlaidWith (Colour (0x00000000)) : Colour (0xff24262c));
@@ -241,27 +251,87 @@ void CueDeck::paint (Graphics& g)
         g.setColour (on ? Colours::white : ui::text);
         g.setFont (ui::font (14.5f, true));
         g.drawFittedText (q.name, r.reduced (14, 8).withTrimmedTop (18).toNearestInt(), Justification::topLeft, 2);
+        if (q.frames.size() > 1 && ! q.timed())
+        {
+            g.setColour (ui::dim);
+            g.setFont (ui::font (10.5f));
+            g.drawText (String ((int) q.frames.size()) + " pasos", r.reduced (10, 6).toNearestInt(), Justification::bottomRight);
+        }
     }
-    if (show.cues.empty())
+    if (vis.empty())
     {
         g.setColour (ui::dim);
         g.setFont (ui::font (14));
-        g.drawText (u8 ("Sin escenas · usá ✦ Crear escenas o ＋ Capturar escena"), getLocalBounds(), Justification::centred);
+        g.drawText (show.cues.empty() || page < 0 ? u8 ("Sin escenas · usá ✦ Crear escenas o ＋ Capturar escena")
+                                                  : u8 ("Página vacía · las escenas que captures ahora se guardan aquí"), getLocalBounds(), Justification::centred);
     }
     else
     {
         g.setColour (ui::dim.withAlpha (0.6f));
         g.setFont (ui::font (11));
-        g.drawText (u8 ("Clic derecho o doble clic en una escena: renombrar, color, duplicar, actualizar, mover"),
+        g.drawText (u8 ("Clic derecho o doble clic en una escena: renombrar, color, pasos, tiempos, página, mover"),
                     getLocalBounds().removeFromBottom (18).withTrimmedLeft (8), Justification::left);
     }
 }
 
 int CueDeck::tileAt (Point<int> p) const
 {
-    for (int i = 0; i < (int) show.cues.size(); ++i)
-        if (tile (i).contains (p)) return i;
+    auto vis = visible();
+    for (int pos = 0; pos < (int) vis.size(); ++pos)
+        if (tile (pos).contains (p)) return vis[(size_t) pos];
     return -1;
+}
+
+// ================================================================ Pestañas de páginas
+std::vector<std::pair<int, Rectangle<int>>> PageTabs::layout() const
+{
+    std::vector<std::pair<int, Rectangle<int>>> out;
+    int x = 0;
+    auto add = [&] (int id, const String& text) {
+        int n = 0;
+        for (auto& q : show.cues) if (id < 0 || q.page == id) ++n;
+        int w = jlimit (70, 240, GlyphArrangement::getStringWidthInt (ui::font (13, true), text + "  " + String (n)) + 36);
+        out.push_back ({ id, { x, 0, w, getHeight() } });
+        x += w + 4;
+    };
+    add (-1, "Todas");
+    for (int p = 0; p < show.pages.size(); ++p) add (p, show.pages[p]);
+    out.push_back ({ -2, { x, 0, 34, getHeight() } });
+    return out;
+}
+
+void PageTabs::paint (Graphics& g)
+{
+    for (auto& [id, r] : layout())
+    {
+        bool on = id == page;
+        auto f = r.toFloat().reduced (0.5f);
+        g.setColour (on ? Colour (0xff2f3a22) : Colour (0xff202227));
+        g.fillRoundedRectangle (f, 6);
+        g.setColour (on ? ui::lime : ui::edge);
+        g.drawRoundedRectangle (f, 6, on ? 1.5f : 1.0f);
+        g.setColour (on ? ui::lime : id == -2 ? ui::lime : ui::text);
+        g.setFont (ui::font (13, on));
+        if (id == -2) g.drawText ("+", r, Justification::centred);
+        else
+        {
+            int n = 0;
+            for (auto& q : show.cues) if (id < 0 || q.page == id) ++n;
+            g.drawText ((id < 0 ? String ("Todas") : show.pages[id]) + "  " + String (n), r.reduced (10, 0), Justification::centred, true);
+        }
+    }
+}
+
+void PageTabs::mouseDown (const MouseEvent& e)
+{
+    for (auto& [id, r] : layout())
+        if (r.contains (e.getPosition()))
+        {
+            if (id == -2) { if (onAdd) onAdd(); return; }
+            if (e.mods.isPopupMenu() && id >= 0) { if (onMenu) onMenu (id); return; }
+            if (onSelect) onSelect (id);
+            return;
+        }
 }
 
 void CueDeck::mouseDown (const MouseEvent& e)
@@ -413,8 +483,25 @@ MainComponent::MainComponent()
     };
     fixtures.onSelect = stage.onSelect = [this] { selectionChanged(); };
     stage.onMoved = [this] { dirty = true; };
-    deck.onGo = [this] (int i) { show.go (i); refreshDeck(); };
+    deck.onGo = [this] (int i) { stepTarget = i; show.go (i); refreshDeck(); };
     deck.onMenu = [this] (int i) { cueMenu (i); };
+    addAndMakeVisible (pageTabs);
+    pageTabs.onSelect = [this] (int p) { selectPage (p); };
+    pageTabs.onMenu = [this] (int p) { pageMenu (p); };
+    pageTabs.onAdd = [this] {
+        form (u8 ("Nueva página"), u8 ("Agrupá escenas por evento o por función (Domingo, Navidad, Alabanza, Colores, Efectos…)."),
+              { { "name", "Nombre", u8 ("Página ") + String (show.pages.size() + 1), {} } }, { "Crear", "Cancelar" },
+              [this] (int r, const Values& v) {
+                  if (r != 1) return;
+                  show.addPage (v.at ("name"));
+                  selectPage (show.pages.size() - 1);
+              });
+    };
+    for (auto* b : { &bStep, &bOn, &bOff }) addAndMakeVisible (b);
+    bStep.setTooltip (u8 ("Agrega lo que se ve ahora como un paso más de la última escena que tocaste (para armar secuencias)"));
+    bStep.onClick = [this] { addStep(); };
+    bOn.onClick = [this] { intensity.setValue (255, sendNotificationSync); };
+    bOff.onClick = [this] { intensity.setValue (0, sendNotificationSync); };
     deck.label = [this] (int i) {
         String key = u8 ("—");
         for (auto& [k, t] : show.bindings) if (t.cue == i) { key = k; break; }
@@ -436,9 +523,18 @@ MainComponent::MainComponent()
     };
     bWizard.onClick = [this] { wizardDialog(); };
     stageComps = { &listCap, &inspectorCap, &deckCap, &title, &song, &hint, &hex, &intensityLabel, &bAll, &bNone, &bRemove, &fixtures,
-                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView };
+                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView, &pageTabs, &bStep, &bOn, &bOff };
     deskPage.onRecord = [this] { recordDesk(); };
     showPage.onChange = [this] { dirty = true; };
+    showPage.onPlay = [this] (int i) { playShow (i); };
+    showPage.onStop = [this] { stopShowPlayback(); };
+    showPage.onSong = [this] { songToShow(); };
+    showPage.peaksFor = [this] (const String& path) -> const std::vector<float>* {
+        auto it = peaks.find (path);
+        if (it != peaks.end()) return &it->second;
+        requestPeaks (path);
+        return nullptr;
+    };
     ioPage.onRouting = [this] (Routing r, int n) { applyRouting (r, n); };
     ioPage.onMidi = [this] (StringArray ids, String clockId) {
         midiPorts = ids;
@@ -530,6 +626,11 @@ MainComponent::~MainComponent()
 {
     stopTimer();
     while (captureThread) Thread::sleep (20);
+    transport.stop();
+    transport.setSource (nullptr);
+    audioPlayer.setSource (nullptr);
+    if (audioReady) audioDevices.removeAudioCallback (&audioPlayer);
+    audioThread.stopThread (2000);
     web.stop();
     qlc.reset();
     inputs.clear();
@@ -639,15 +740,16 @@ void MainComponent::resized()
     if (page != 0) return;
 
     r.reduce (10, 8);
-    auto deckArea = r.removeFromBottom (jlimit (170, 260, r.getHeight() / 3));
+    auto deckArea = r.removeFromBottom (jlimit (200, 290, r.getHeight() * 2 / 5));
     r.removeFromBottom (10);
     auto deckRow = deckArea.removeFromTop (34);
     deckCap.setBounds (deckRow.removeFromLeft (150));
-    for (auto* b : { &bDelete, &bRoutes, &bLearn, &bExport, &bListen })
+    for (auto* b : { &bDelete, &bRoutes, &bLearn, &bExport, &bListen, &bStep })
     {
         b->setBounds (deckRow.removeFromRight (b->getBestWidthForHeight (30) + 16).reduced (0, 2));
         deckRow.removeFromRight (6);
     }
+    pageTabs.setBounds (deckArea.removeFromTop (34).withTrimmedTop (4));
     deckView.setBounds (deckArea.withTrimmedTop (4));
 
     int side = getWidth() < 1150 ? 190 : 220;
@@ -679,6 +781,12 @@ void MainComponent::resized()
     hex.setBounds (right.removeFromTop (26));
     intensityLabel.setBounds (right.removeFromTop (20));
     intensity.setBounds (right.removeFromTop (30));
+    {
+        auto row = right.removeFromTop (34).withTrimmedTop (4);
+        bOn.setBounds (row.removeFromLeft (row.getWidth() / 2 - 3));
+        row.removeFromLeft (6);
+        bOff.setBounds (row);
+    }
     bRecord.setBounds (right.removeFromBottom (36));
     right.removeFromBottom (6);
     channelView.setBounds (right.withTrimmedTop (6));
@@ -705,6 +813,10 @@ void MainComponent::layoutRemote()
 
 void MainComponent::refreshDeck()
 {
+    if (pageTabs.page >= show.pages.size()) pageTabs.page = -1;
+    deck.page = pageTabs.page;
+    show.newPage = jmax (0, pageTabs.page);
+    pageTabs.repaint();
     int w = deckView.getWidth() - deckView.getScrollBarThickness();
     deck.setSize (jmax (1, w), jmax (deckView.getHeight(), deck.heightFor (w)));
     deck.repaint();
@@ -792,6 +904,19 @@ void MainComponent::timerCallback()
     if (! master.isMouseButtonDown() && std::abs (master.getValue() - m) > 0.5) master.setValue (m, sendNotificationSync);
     if (std::abs (bpm.getValue() - b) > 0.5) bpm.setValue (b, dontSendNotification);
     bBlack.setToggleState (black, dontSendNotification);
+    if (transport.isPlaying())
+    {
+        bool showOn;
+        { const ScopedLock sl (show.lock); showOn = show.playing >= 0; }
+        if (! showOn) transport.stop();
+        else
+        {
+            // El audio manda: el show sigue la posición real de la canción
+            double audioMs = transport.getCurrentPosition() * 1000, target = Show::clockMs() - audioMs;
+            const ScopedLock sl (show.lock);
+            if (std::abs (show.showStart - target) > 15) show.showStart = target;
+        }
+    }
     if (dirty && Time::getMillisecondCounterHiRes() - lastSave > 2000) saveAutosave();
 }
 
@@ -875,7 +1000,7 @@ void MainComponent::fire (const Target& t)
         int i = t.action.substring (5).getIntValue();
         bool on;
         { const ScopedLock sl (show.lock); on = show.playing == i; }
-        if (on) show.stopShow(); else show.play (i);
+        if (on) stopShowPlayback(); else playShow (i);
     }
     else if (t.action.startsWith ("qlc:")) remoteTrigger (t.action);
 }
@@ -1145,6 +1270,160 @@ void MainComponent::renameScene (int i)
           });
 }
 
+bool MainComponent::loadAudio (const String& path)
+{
+    if (path == loadedAudio && audioSource) return true;
+    if (! audioReady)
+    {
+        auto err = audioDevices.initialiseWithDefaultDevices (0, 2);
+        if (err.isNotEmpty()) { info ("Audio", u8 ("No se pudo abrir la salida de audio: ") + err); return false; }
+        audioDevices.addAudioCallback (&audioPlayer);
+        audioPlayer.setSource (&transport);
+        audioThread.startThread();
+        audioReady = true;
+    }
+    File f (path);
+    auto* reader = audioFormats().createReaderFor (f);
+    if (reader == nullptr) { info ("Audio", u8 ("No se encontró o no se pudo leer ") + f.getFullPathName()); return false; }
+    transport.stop();
+    transport.setSource (nullptr);
+    audioSource = std::make_unique<AudioFormatReaderSource> (reader, true);
+    transport.setSource (audioSource.get(), 32768, &audioThread, reader->sampleRate);
+    loadedAudio = path;
+    return true;
+}
+
+void MainComponent::playShow (int i)
+{
+    String audio;
+    { const ScopedLock sl (show.lock); if (i < 0 || i >= (int) show.shows.size()) return; audio = show.shows[(size_t) i].audio; }
+    if (audio.isNotEmpty() && loadAudio (audio))
+    {
+        transport.setPosition (0);
+        transport.start();
+    }
+    show.play (i);
+    bpm.setValue (show.bpm, dontSendNotification);
+}
+
+void MainComponent::stopShowPlayback()
+{
+    transport.stop();
+    show.stopShow();
+}
+
+void MainComponent::requestPeaks (const String& path)
+{
+    if (peaksPending.count (path) || ! File (path).existsAsFile()) return;
+    peaksPending.insert (path);
+    Thread::launch ([sp = Component::SafePointer<MainComponent> (this), path] {
+        auto a = analyzeSong (File (path));
+        MessageManager::callAsync ([sp, path, p = a.peaks] {
+            if (sp == nullptr) return;
+            sp->peaks[path] = p;
+            sp->peaksPending.erase (path);
+            sp->showPage.repaint();
+        });
+    });
+}
+
+void MainComponent::songToShow()
+{
+    if (show.rig.empty()) return info (u8 ("Show desde canción"), u8 ("Primero agregá luminarias en Patch y universos."));
+    chooser = std::make_unique<FileChooser> (u8 ("Elegí la canción"), File::getSpecialLocation (File::userMusicDirectory),
+                                             "*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.aif;*.aiff;*.wma");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
+        auto file = fc.getResult();
+        if (! file.existsAsFile()) return;
+        log (u8 ("Analizando «") + file.getFileNameWithoutExtension() + u8 ("»… (tempo y partes de la canción)"));
+        Thread::launch ([sp = Component::SafePointer<MainComponent> (this), file] {
+            auto a = analyzeSong (file);
+            MessageManager::callAsync ([sp, file, a] {
+                if (sp == nullptr) return;
+                auto& self = *sp;
+                if (a.error.isNotEmpty() || a.sections.empty()) { self.log ({}); return info (u8 ("Show desde canción"), a.error.isNotEmpty() ? a.error : u8 ("No se detectaron partes en la canción.")); }
+                auto title = file.getFileNameWithoutExtension();
+                self.show.addPage (title);
+                int page = self.show.pages.size() - 1;
+                auto g = buildSongShow (a, self.show.rig, title, page);
+                int base = (int) self.show.cues.size();
+                for (auto& q : g.cues) self.show.addCue (q);
+                for (auto& b : g.timeline.blocks) b.cue += base;
+                g.timeline.audio = file.getFullPathName();
+                int index;
+                {
+                    const ScopedLock sl (self.show.lock);
+                    self.show.shows.push_back (g.timeline);
+                    index = (int) self.show.shows.size() - 1;
+                }
+                self.peaks[file.getFullPathName()] = a.peaks;
+                self.dirty = true;
+                self.refreshDeck();
+                self.setPage (2);
+                self.showPage.selectShow (index);
+                int counts[3] = { 0, 0, 0 };
+                for (auto& s : a.sections) ++counts[s.level];
+                int secs = (int) a.duration;
+                self.log (u8 ("Show creado · ") + String (a.bpm, 1) + " BPM");
+                info (u8 ("Show desde canción"),
+                      u8 ("«") + title + u8 ("» · ") + String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2) + u8 (" · tempo ") + String (a.bpm, 1) + " BPM\n"
+                      + String ((int) a.sections.size()) + u8 (" partes: ") + String (counts[0]) + " suaves, " + String (counts[1]) + " medias y " + String (counts[2]) + " fuertes.\n\n"
+                      + u8 ("Las escenas quedaron en la página «") + title + u8 ("» del banco. Tocá ▶ Reproducir: la canción suena por la salida de audio de la PC y las luces la siguen. ")
+                      + u8 ("Podés mover o cambiar cualquier bloque, o editar las escenas."));
+            });
+        });
+    });
+}
+
+void MainComponent::selectPage (int p)
+{
+    pageTabs.page = p;
+    refreshDeck();
+}
+
+void MainComponent::pageMenu (int p)
+{
+    PopupMenu m;
+    m.addSectionHeader (show.pages[p]);
+    m.addItem (1, "Renombrar");
+    m.addItem (2, u8 ("Eliminar página (sus escenas pasan a «") + show.pages[0] + u8 ("»)"), p > 0);
+    m.showMenuAsync (PopupMenu::Options(), [this, p] (int r) {
+        if (r == 1)
+            form (u8 ("Renombrar página"), {}, { { "name", "Nombre", show.pages[p], {} } }, { "Guardar", "Cancelar" },
+                  [this, p] (int res, const Values& v) { if (res == 1) { show.renamePage (p, v.at ("name")); refreshDeck(); } });
+        else if (r == 2) { show.deletePage (p); selectPage (-1); }
+    });
+}
+
+void MainComponent::timingDialog (int i)
+{
+    if (i < 0 || i >= (int) show.cues.size()) return;
+    auto& q = show.cues[(size_t) i];
+    form (u8 ("Tiempos de «") + q.name + u8 ("»"),
+          u8 ("Cada paso dura la cantidad de pulsos indicada (sigue el BPM o el Tap). El fundido es la parte del paso que tarda en pasar al siguiente: 0 % = corte seco, 100 % = transición continua."),
+          { { "beats", u8 ("Pulsos por paso"), String (q.beats, 2), {} }, { "fade", "Fundido (%)", String (roundToInt (q.fade * 100)), {} } },
+          { "Guardar", "Cancelar" },
+          [this, i] (int r, const Values& v) {
+              double beats, fade;
+              if (r != 1) return;
+              if (! parseNum (v.at ("beats"), beats, 0.25, 256) || ! parseNum (v.at ("fade"), fade, 0, 100))
+                  return info ("Tiempos", u8 ("Pulsos de 0,25 a 256 y fundido de 0 a 100 %."));
+              show.setCueTiming (i, beats, fade / 100);
+              refreshDeck(); edited();
+          });
+}
+
+void MainComponent::addStep()
+{
+    if (stepTarget < 0 || stepTarget >= (int) show.cues.size())
+        return info (u8 ("Agregar paso"), u8 ("Tocá primero la escena a la que querés agregar el paso. Después armá las luces como quieras y tocá «＋ Paso»."));
+    if (show.cues[(size_t) stepTarget].timed())
+        return info (u8 ("Agregar paso"), u8 ("Esa escena viene de QLC+ con tiempos propios; duplicala o creá una nueva."));
+    show.addStep (stepTarget);
+    refreshDeck(); edited();
+    log (u8 ("Paso ") + String ((int) show.cues[(size_t) stepTarget].frames.size()) + u8 (" agregado a «") + show.cues[(size_t) stepTarget].name + u8 ("»"));
+}
+
 void MainComponent::cueMenu (int i)
 {
     if (i < 0 || i >= (int) show.cues.size()) return;
@@ -1166,6 +1445,12 @@ void MainComponent::cueMenu (int i)
     m.addSubMenu ("Color", colors);
     m.addItem (2, "Duplicar");
     m.addItem (3, u8 ("Actualizar con lo que se ve ahora"));
+    m.addItem (7, u8 ("Agregar paso con lo que se ve ahora"), ! show.cues[(size_t) i].timed());
+    m.addItem (8, u8 ("Quitar último paso"), show.cues[(size_t) i].frames.size() > 1 && ! show.cues[(size_t) i].timed());
+    m.addItem (9, u8 ("Tiempos (velocidad y fundido)…"));
+    PopupMenu pagesMenu;
+    for (int p = 0; p < show.pages.size(); ++p) pagesMenu.addItem (200 + p, show.pages[p], true, show.cues[(size_t) i].page == p);
+    m.addSubMenu (u8 ("Mover a página"), pagesMenu);
     m.addSeparator();
     m.addItem (4, u8 ("Mover a la izquierda"), i > 0);
     m.addItem (5, u8 ("Mover a la derecha"), i + 1 < (int) show.cues.size());
@@ -1177,6 +1462,10 @@ void MainComponent::cueMenu (int i)
         else if (r == 3)
             return confirm ("Actualizar escena", u8 ("¿Reemplazar «") + show.cues[(size_t) i].name + u8 ("» con el estado actual de las luces?"), "Actualizar",
                             [this, i] { show.updateCue (i); refreshDeck(); edited(); log (u8 ("Escena actualizada")); });
+        else if (r == 7) { show.addStep (i); stepTarget = i; log (u8 ("Paso agregado a «") + show.cues[(size_t) i].name + u8 ("»")); }
+        else if (r == 8) show.removeLastStep (i);
+        else if (r == 9) return timingDialog (i);
+        else if (r >= 200 && r < 200 + show.pages.size()) show.setCuePage (i, r - 200);
         else if (r == 4) show.moveCue (i, i - 1);
         else if (r == 5) show.moveCue (i, i + 1);
         else if (r == 6)

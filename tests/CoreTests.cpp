@@ -2,6 +2,7 @@
 #include "../Source/Net.h"
 #include "../Source/Web.h"
 #include "../Source/Library.h"
+#include "../Source/Song.h"
 #include <iostream>
 
 using namespace gl;
@@ -303,9 +304,48 @@ static void libraryTests()
     CHECK (look (f, 0xffffff, 255)[1] == 32 && rest ({ f })[0][1] == 32);
 }
 
+static void songTests()
+{
+    // 90 s a 120 BPM: bombo en cada pulso, primero suave y desde el segundo 48 fuerte
+    double sr = 22050;
+    int n = (int) (sr * 90);
+    std::vector<float> x ((size_t) n, 0.0f);
+    juce::Random r (1);
+    for (int i = 0; i < n; ++i)
+    {
+        double t = i / sr, beat = std::fmod (t - 0.25, 0.5);
+        float amp = t < 48 ? 0.15f : 0.8f;
+        float hit = beat >= 0 && beat < 0.04 ? (float) std::sin (2 * 3.14159 * 70 * beat) * (1 - (float) beat / 0.04f) : 0.0f;
+        x[(size_t) i] = amp * (hit + 0.05f * (r.nextFloat() - 0.5f));
+    }
+    auto a = analyzeSamples (x.data(), n, sr);
+    std::cout << "  tempo detectado " << a.bpm << " BPM, primer pulso " << a.firstBeat << " s, " << a.sections.size() << " secciones\n";
+    CHECK (a.error.isEmpty() && std::abs (a.bpm - 120) < 2);
+    CHECK (! a.sections.empty() && a.sections.front().level < a.sections.back().level);
+    Rig rig { Fixture { "P", "DRGB", 0, 1 }, Fixture { "Q", "DRGB", 0, 5 } };
+    auto g = buildSongShow (a, rig, "Prueba", 1);
+    CHECK (g.cues.size() == a.sections.size() + 1 && g.timeline.blocks.size() == g.cues.size() && g.timeline.bpm == a.bpm && g.cues[0].page == 1);
+    CHECK (std::abs (g.timeline.blocks[g.timeline.blocks.size() - 2].end() - 90000) < 5);
+
+    // Páginas y pasos
+    Show show;
+    show.add ("P", "D", 0, 1, 1);
+    show.addPage ("Navidad");
+    show.newPage = 1;
+    show.record ("A", "#ffffff");
+    CHECK (show.cues[0].page == 1);
+    show.edit (0xffffff, 100);
+    show.addStep (0);
+    CHECK (show.cues[0].frames.size() == 2 && show.cues[0].frames[1][0][0] == 100);
+    show.deletePage (1);
+    CHECK (show.pages.size() == 1 && show.cues[0].page == 0);
+    auto back = fromJson (juce::JSON::parse (juce::JSON::toString (toJson (show.project()))));
+    CHECK (back.pages.size() == 1 && back.cues[0].frames.size() == 2);
+}
+
 int main()
 {
-    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests(); libraryTests();
+    midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests(); libraryTests(); songTests();
     std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
     return failed ? 1 : 0;
 }

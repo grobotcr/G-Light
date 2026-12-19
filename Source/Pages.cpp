@@ -312,6 +312,34 @@ void TimelineView::paint (Graphics& g)
         return;
     }
     auto& tl = show.shows[(size_t) index];
+    if (tl.audio.isNotEmpty())
+    {
+        Rectangle<float> lane (0, 144, (float) getWidth(), (float) jmax (40, getHeight() - 150));
+        g.setColour (Colour (0xff15171b));
+        g.fillRect (lane);
+        g.setColour (ui::dim);
+        g.setFont (ui::font (11));
+        g.drawText (String::fromUTF8 ("♪ ") + File (tl.audio).getFileName() + (tl.bpm > 0 ? String::fromUTF8 (" · ") + String (tl.bpm, 1) + " BPM" : String()),
+                    lane.reduced (8, 2).toNearestInt().removeFromTop (14), Justification::left);
+        if (auto* peaks = peaksFor ? peaksFor (tl.audio) : nullptr)
+        {
+            g.setColour (ui::lime.withAlpha (0.45f));
+            float mid = lane.getCentreY() + 6, half = lane.getHeight() / 2 - 10;
+            double msPerPeak = 50;
+            int px0 = 10;
+            for (int x = 0; x < getWidth() - px0; ++x)
+            {
+                size_t k = (size_t) ((x / pxPerMs) / msPerPeak);
+                if (k >= peaks->size()) break;
+                float h = (*peaks)[k] * half;
+                g.drawVerticalLine (x + px0, mid - h, mid + h);
+            }
+        }
+        else
+        {
+            g.drawText (String::fromUTF8 ("Cargando forma de onda…"), lane.toNearestInt(), Justification::centred);
+        }
+    }
     for (int i = 0; i < (int) tl.blocks.size(); ++i)
     {
         auto& b = tl.blocks[(size_t) i];
@@ -400,6 +428,11 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
 {
     view.setViewedComponent (&timeline, false);
     view.setScrollBarsShown (false, true);
+    addAndMakeVisible (bSong);
+    bSong.setColour (TextButton::textColourOffId, ui::lime);
+    bSong.setTooltip (String::fromUTF8 ("Elegí un archivo de audio: G-Light detecta el tempo y las partes suaves y fuertes, y arma las escenas y el show completo."));
+    bSong.onClick = [this] { if (onSong) onSong(); };
+    timeline.peaksFor = [this] (const String& path) -> const std::vector<float>* { return peaksFor ? peaksFor (path) : nullptr; };
     for (auto* c : std::initializer_list<Component*> { &view, &shows, &cueSel, &bNew, &bRename, &bDelete, &bPlay, &bLoop, &bAdd, &bRemove,
                                                         &bZoomIn, &bZoomOut, &time, &blockLabel, &help, &duration })
         addAndMakeVisible (c);
@@ -407,7 +440,7 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
     time.setJustificationType (Justification::centredRight);
     styleLabel (blockLabel, 13, ui::text);
     styleLabel (help, 12.5f, ui::dim);
-    help.setText (u8 ("Arrastrá un bloque para moverlo y su borde derecho para cambiar la duración (pasos de 0,25 s). Doble clic: vista previa. "
+    help.setText (u8 ("«♪ Show desde canción» arma todo solo a partir de un audio. Arrastrá un bloque para moverlo y su borde derecho para cambiar la duración (pasos de 0,25 s). Doble clic: vista previa. "
                       "Si dos bloques se pisan, manda el que empieza después. Al terminar sin bucle, queda la última escena."), dontSendNotification);
     bPlay.setColour (TextButton::textColourOffId, ui::lime);
     bLoop.setClickingTogglesState (true);
@@ -467,7 +500,8 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
         if (current() == nullptr) return;
         bool on;
         { const ScopedLock sl (show.lock); on = show.playing == timeline.index; }
-        if (on) show.stopShow(); else show.play (timeline.index);
+        if (on) { if (onStop) onStop(); else show.stopShow(); }
+        else { if (onPlay) onPlay (timeline.index); else show.play (timeline.index); }
     };
     bLoop.onClick = [this] {
         { const ScopedLock sl (show.lock); if (auto* t = current()) t->loop = bLoop.getToggleState(); }
@@ -516,6 +550,15 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
     timeline.onSelect = [this] { selectionChanged(); };
     timeline.onChange = [this] { if (onChange) onChange(); };
     reloadLists();
+}
+
+void ShowPage::selectShow (int i)
+{
+    reloadLists();
+    timeline.index = jlimit (-1, (int) show.shows.size() - 1, i);
+    timeline.selected = -1;
+    shows.setSelectedItemIndex (timeline.index, dontSendNotification);
+    selectionChanged();
 }
 
 Timeline* ShowPage::current()
@@ -588,6 +631,8 @@ void ShowPage::resized()
     bDelete.setBounds (top.removeFromLeft (120)); top.removeFromLeft (20);
     bPlay.setBounds (top.removeFromLeft (130)); top.removeFromLeft (6);
     bLoop.setBounds (top.removeFromLeft (70));
+    top.removeFromLeft (12);
+    bSong.setBounds (top.removeFromLeft (190));
     time.setBounds (top);
     r.removeFromTop (10);
     auto row = r.removeFromTop (32);
@@ -599,7 +644,7 @@ void ShowPage::resized()
     bZoomIn.setBounds (row.removeFromRight (34)); row.removeFromRight (4);
     bZoomOut.setBounds (row.removeFromRight (34));
     help.setBounds (r.removeFromBottom (40));
-    view.setBounds (r.withTrimmedTop (10).withHeight (jmin (r.getHeight() - 10, 170)));
+    view.setBounds (r.withTrimmedTop (10).withHeight (jmin (r.getHeight() - 10, 250)));
     selectionChanged();
 }
 

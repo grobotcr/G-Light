@@ -97,6 +97,7 @@ void Show::play (int i)
         const juce::ScopedLock sl (lock);
         if (i < 0 || i >= (int) shows.size() || shows[(size_t) i].blocks.empty()) return;
         playing = i; playBlock = -1; showStart = clockMs();
+        if (shows[(size_t) i].bpm > 0) bpm = juce::jlimit (30.0, 300.0, shows[(size_t) i].bpm);
     }
     tick (clockMs());
 }
@@ -123,7 +124,8 @@ void Show::load (const Project& p)
 {
     {
         const juce::ScopedLock sl (lock);
-        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows;
+        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows; pages = p.pages;
+        if (pages.isEmpty()) pages.add ("General");
         active = -1; playing = -1; desk.clear();
         base = rest (rig); now = base; origin = base;
         sel.clear();
@@ -136,7 +138,7 @@ Project Show::project()
 {
     const juce::ScopedLock sl (lock);
     Project p;
-    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows;
+    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows; p.pages = pages;
     return p;
 }
 
@@ -145,6 +147,7 @@ void Show::clear()
     {
         const juce::ScopedLock sl (lock);
         rig.clear(); cues.clear(); bindings.clear(); sel.clear(); shows.clear(); desk.clear();
+        pages = { "General" };
         active = -1; playing = -1; base.clear(); now.clear(); origin.clear();
     }
     notify();
@@ -303,6 +306,7 @@ void Show::record (const String& name, const String& color)
         const juce::ScopedLock sl (lock);
         Cue q;
         q.name = name; q.color = color; q.frames = { now }; q.beats = 2; q.fade = .5;
+        q.page = juce::jlimit (0, juce::jmax (0, pages.size() - 1), newPage);
         cues.push_back (q);
     }
     notify();
@@ -314,12 +318,14 @@ void Show::create (const String& name, const juce::StringArray& pal, double leve
         const juce::ScopedLock sl (lock);
         std::vector<int> idx (sel.begin(), sel.end());
         cues.push_back (pattern (name, pal, level, beats, fade, kind, rig, idx, now));
+        cues.back().page = juce::jlimit (0, juce::jmax (0, pages.size() - 1), newPage);
     }
     notify();
 }
 
 void Show::addCue (Cue q)
 {
+    if (q.page >= pages.size()) q.page = 0;
     {
         const juce::ScopedLock sl (lock);
         cues.push_back (std::move (q));
@@ -414,6 +420,70 @@ void Show::moveCue (int from, int to)
         for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = map (b.cue);
         for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = map (t.cue);
     }
+    notify();
+}
+
+void Show::addStep (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size()) return;
+        auto& q = cues[(size_t) i];
+        q.times.clear(); q.fades.clear(); q.end = 0; q.loop = false; q.fadeMs.reset();
+        q.frames.push_back (now);
+    }
+    notify();
+}
+
+void Show::removeLastStep (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size() || cues[(size_t) i].frames.size() < 2 || cues[(size_t) i].timed()) return;
+        cues[(size_t) i].frames.pop_back();
+    }
+    notify();
+}
+
+void Show::setCueTiming (int i, double beats, double fade)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size()) return;
+        auto& q = cues[(size_t) i];
+        q.beats = juce::jlimit (0.25, 256.0, beats);
+        q.fade = juce::jlimit (0.0, 1.0, fade);
+        q.fadeMs.reset();
+    }
+    notify();
+}
+
+void Show::addPage (const String& name)
+{
+    { const juce::ScopedLock sl (lock); pages.add (name.trim().isNotEmpty() ? name.trim() : String::fromUTF8 ("Página")); }
+    notify();
+}
+
+void Show::renamePage (int p, const String& name)
+{
+    { const juce::ScopedLock sl (lock); if (p >= 0 && p < pages.size() && name.trim().isNotEmpty()) pages.set (p, name.trim()); }
+    notify();
+}
+
+void Show::deletePage (int p)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (p <= 0 || p >= pages.size()) return;
+        pages.remove (p);
+        for (auto& q : cues) { if (q.page == p) q.page = 0; else if (q.page > p) --q.page; }
+    }
+    notify();
+}
+
+void Show::setCuePage (int cue, int p)
+{
+    { const juce::ScopedLock sl (lock); if (cue >= 0 && cue < (int) cues.size() && p >= 0 && p < pages.size()) cues[(size_t) cue].page = p; }
     notify();
 }
 

@@ -1,7 +1,7 @@
-G-LIGHT 1.3.3 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+G-LIGHT 1.4 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
 
 INSTALAR
-- Instalador: ejecutá G-Light-1.3.3-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.4.0-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -22,6 +22,17 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Retirar luces ya no borra las escenas.
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
+
+NOVEDADES 1.4
+- Páginas de escenas: pestañas sobre el banco (Todas · General · +). Creá páginas por
+  evento o función; las escenas nuevas se guardan en la página abierta. Clic derecho en
+  una pestaña: renombrar o eliminar. Clic derecho en una escena: Mover a página.
+- Escenas por pasos: tocá una escena, armá las luces y "＋ Paso" agrega ese look como
+  paso siguiente (secuencias). Menú de la escena: Tiempos (pulsos por paso y fundido).
+- Encender / Apagar en el Inspector para las luces seleccionadas.
+- Shows: "♪ Show desde canción" analiza el audio (tempo, partes suaves/medias/fuertes),
+  crea las escenas en una página con el nombre de la canción y arma el show completo.
+  Al reproducir, la canción suena por la salida de audio de la PC y las luces la siguen.
 
 NOVEDADES 1.3.3
 - Clic derecho o doble clic en una escena del banco: Renombrar, Color, Duplicar,

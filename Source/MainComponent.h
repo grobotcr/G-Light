@@ -4,6 +4,7 @@
 #include "Pages.h"
 #include "PatchPage.h"
 #include "Web.h"
+#include "Song.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 
 namespace gl
@@ -50,9 +51,26 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     int tileAt (juce::Point<int>) const;
     std::function<juce::String (int)> label;
+    int page = -1;                       // -1 = todas las páginas
+    std::vector<int> visible() const;
 private:
     juce::Rectangle<int> tile (int i) const;
     int columns() const { return juce::jmax (1, getWidth() / 150); }
+    Show& show;
+};
+
+// Pestañas de páginas del banco de escenas: Todas · General · … · +
+class PageTabs : public juce::Component
+{
+public:
+    explicit PageTabs (Show& s) : show (s) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    int page = -1;
+    std::function<void (int)> onSelect, onMenu;
+    std::function<void()> onAdd;
+private:
+    std::vector<std::pair<int, juce::Rectangle<int>>> layout() const;
     Show& show;
 };
 
@@ -127,6 +145,24 @@ private:
     void deleteScene();
     void cueMenu (int i);
     void renameScene (int i);
+    void selectPage (int p);
+    void pageMenu (int p);
+    void timingDialog (int i);
+    void addStep();
+    void playShow (int i);
+    void stopShowPlayback();
+    void songToShow();
+    bool loadAudio (const juce::String& path);
+    void requestPeaks (const juce::String& path);
+    juce::AudioDeviceManager audioDevices;
+    juce::AudioSourcePlayer audioPlayer;
+    juce::AudioTransportSource transport;
+    std::unique_ptr<juce::AudioFormatReaderSource> audioSource;
+    juce::TimeSliceThread audioThread { "lectura audio" };
+    juce::String loadedAudio;
+    bool audioReady = false;
+    std::map<juce::String, std::vector<float>> peaks;
+    std::set<juce::String> peaksPending;
     void removeFixtures();
     void deleteFixtures();
     void undo();
@@ -215,6 +251,9 @@ private:
         bRoutes { "Mapa MIDI" }, bDelete { "Eliminar activa" };
     juce::Viewport deckView;
     CueDeck deck { show };
+    PageTabs pageTabs { show };
+    int stepTarget = -1;
+    juce::TextButton bStep { juce::String::fromUTF8 ("＋ Paso") }, bOn { "Encender" }, bOff { "Apagar" };
     juce::Label status, signal, masterLabel, percent;
     juce::Slider master;
     juce::TextButton bBlack { "Blackout" }, bStop { juce::String::fromUTF8 ("■ STOP") };

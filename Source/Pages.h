@@ -91,6 +91,7 @@ public:
     int index = -1, selected = -1;
     double pxPerMs = 0.04;
     std::function<void()> onSelect, onChange;
+    std::function<const std::vector<float>* (const juce::String&)> peaksFor;
     int widthFor() const;
 private:
     juce::Rectangle<float> rect (const Block&) const;
@@ -107,9 +108,12 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     void refresh();
-    std::function<void()> onChange;
-private:
+    void selectShow (int i);
     void reloadLists();
+    std::function<void()> onChange, onSong, onStop;
+    std::function<void (int)> onPlay;
+    std::function<const std::vector<float>* (const juce::String&)> peaksFor;
+private:
     void selectionChanged();
     Timeline* current();
     Show& show;
@@ -117,7 +121,7 @@ private:
     juce::Viewport view;
     juce::ComboBox shows, cueSel;
     juce::TextButton bNew { "Nuevo show" }, bRename { "Renombrar" }, bDelete { "Eliminar show" }, bPlay { juce::String::fromUTF8 ("▶ Reproducir") },
-        bLoop { "Bucle" }, bAdd { juce::String::fromUTF8 ("＋ Añadir al final") }, bRemove { "Quitar bloque" }, bZoomIn { "+" }, bZoomOut { "-" };
+        bLoop { "Bucle" }, bSong { juce::String::fromUTF8 ("♪ Show desde canción") }, bAdd { juce::String::fromUTF8 ("＋ Añadir al final") }, bRemove { "Quitar bloque" }, bZoomIn { "+" }, bZoomOut { "-" };
     juce::Label time, blockLabel, help;
     juce::TextEditor duration;
     size_t lastShows = 999, lastCues = 999;

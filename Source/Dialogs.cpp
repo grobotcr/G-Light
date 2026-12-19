@@ -131,14 +131,14 @@ void form (const String& title, const String& message, const std::vector<Field>&
 
 void confirm (const String& title, const String& message, const String& yes, std::function<void()> onYes)
 {
-    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::QuestionIcon).withTitle (title)
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle (title)
                                 .withMessage (message).withButton (yes).withButton ("Cancelar"),
                             [onYes] (int r) { if (r == 1 && onYes) onYes(); });
 }
 
 void info (const String& title, const String& message)
 {
-    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::InfoIcon).withTitle (title)
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle (title)
                                 .withMessage (message).withButton ("Aceptar"), nullptr);
 }
 }

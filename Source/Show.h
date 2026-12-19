@@ -12,6 +12,8 @@ public:
     std::vector<Cue> cues;
     std::vector<Timeline> shows;
     Bindings bindings;
+    juce::StringArray pages { "General" };
+    int newPage = 0;   // página donde se guardan las escenas nuevas
     std::set<int> sel;
     Frame base, origin, now;
     int active = -1;
@@ -68,6 +70,13 @@ public:
     void duplicateCue (int i);
     void moveCue (int from, int to);
     void updateCue (int i);   // reemplaza la escena con el estado actual
+    void addStep (int i);     // agrega el estado actual como un paso nuevo
+    void removeLastStep (int i);
+    void setCueTiming (int i, double beats, double fade);
+    void addPage (const juce::String&);
+    void renamePage (int p, const juce::String&);
+    void deletePage (int p);      // sus escenas pasan a la primera página
+    void setCuePage (int cue, int p);
     void addCue (Cue);
     void merge (const Project&);   // escena independiente con el mismo patch
     bool samePatch (const Rig&) const;
