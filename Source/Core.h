@@ -25,7 +25,7 @@ struct Error : std::runtime_error
 
 struct Fixture
 {
-    juce::String name, ch;   // ch: una letra por canal: D R G B W X
+    juce::String name, ch;   // ch: una letra por canal: D R G B W P(an) T(ilt) X
     int u = 0, a = 1;        // universo desde 0, dirección desde 1
     float x = 100, y = 100;  // posición en la planta lógica de 1100×620
     juce::StringArray labels; // nombre de cada canal (opcional, de la biblioteca o perfil)
@@ -50,6 +50,10 @@ struct Cue
     std::vector<int> mask;                     // luces que toca la capa (vacío = todas las usadas)
     int priority = 1;                          // entre capas, gana la de mayor prioridad
     double fadeIn = 400, fadeOut = 600;        // ms al entrar y salir como capa
+    double inMs = 0, outMs = 0;                // fundido al entrar y al apagarse como escena principal
+    double level = 100, speed = 100;           // perillas en vivo: intensidad y velocidad (%)
+    int repeat = 0;                            // vueltas antes de seguir (0 = sin fin)
+    int then = -1;                             // al terminar: -1 queda en el último paso, -2 apaga, >= 0 salta a esa escena
     bool timed() const { return ! times.empty() || fadeMs.has_value(); }
 };
 
@@ -66,6 +70,11 @@ struct Effect
 };
 
 const juce::StringArray& effectKinds();
+juce::String refineLetters (const juce::String& ch, const juce::StringArray& labels);   // X → P/T según el nombre del canal
+bool isIntensity (const Fixture&, int k);
+void scaleIntensity (const Fixture&, Row&, double factor);
+void flashRow (const Fixture&, Row&);
+double cycleMs (const Cue&, double bpm);   // duración de una vuelta de la escena
 juce::uint32 hsv (double h, double s = 1, double v = 1);
 
 struct Target
@@ -77,10 +86,17 @@ struct Target
 };
 using Bindings = std::map<juce::String, Target>;
 
+struct Group
+{
+    juce::String name, color = "#598ff1";
+    std::vector<int> fixtures;
+};
+
 struct Block
 {
     int cue = 0;
     double start = 0, length = 8000;   // ms
+    int track = 0;                     // 0 = principal; 1–3 = capas encima
     double end() const { return start + length; }
 };
 
@@ -91,6 +107,8 @@ struct Timeline
     bool loop = false;
     juce::String audio;                // canción asociada (ruta del archivo)
     double bpm = 0;                    // tempo del show (0 = el global)
+    std::vector<std::pair<double, double>> curve;   // intensidad general (ms, %) ordenada por tiempo
+    double curveAt (double ms) const;
     double length() const { double e = 0; for (auto& b : blocks) e = juce::jmax (e, b.end()); return e; }
     int blockAt (double ms) const;
 };
@@ -103,6 +121,8 @@ struct Project
     Bindings bindings;
     juce::StringArray pages { "General" };
     std::vector<Effect> effects;
+    std::vector<Group> groups;
+    juce::StringArray favorites;       // colores favoritos (#rrggbb)
     double bpm = 120;
     bool sceneOnly = false;
     juce::String report;
@@ -162,8 +182,11 @@ struct MidiMapper
     juce::String clockPort;
     std::function<void (const Target&)> fire;
     std::function<void (int)> master;
+    std::function<void (const Target&, int)> value;     // destinos continuos (CC): 0–100
+    std::function<void (const Target&)> release;        // nota soltada (para Flash)
     std::function<void (int)> bpm;
     std::function<void (const juce::String&)> signal, learned;
     void handle (const juce::uint8* data, int size, const juce::String& source, double nowMs);
+    static bool continuous (const juce::String& action) { return action == "master" || action.endsWith (":level"); }
 };
 }

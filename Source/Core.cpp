@@ -6,11 +6,25 @@ namespace gl
 using juce::String;
 using juce::var;
 
+double Timeline::curveAt (double ms) const
+{
+    if (curve.empty()) return 100;
+    if (ms <= curve.front().first) return curve.front().second;
+    for (size_t i = 1; i < curve.size(); ++i)
+        if (ms < curve[i].first)
+        {
+            auto& a = curve[i - 1]; auto& b = curve[i];
+            double m = b.first > a.first ? (ms - a.first) / (b.first - a.first) : 1;
+            return a.second + (b.second - a.second) * m;
+        }
+    return curve.back().second;
+}
+
 int Timeline::blockAt (double ms) const
 {
     int best = -1;
     for (int i = 0; i < (int) blocks.size(); ++i)
-        if (blocks[(size_t) i].start <= ms && ms < blocks[(size_t) i].end() && (best < 0 || blocks[(size_t) i].start >= blocks[(size_t) best].start))
+        if (blocks[(size_t) i].track == 0 && blocks[(size_t) i].start <= ms && ms < blocks[(size_t) i].end() && (best < 0 || blocks[(size_t) i].start >= blocks[(size_t) best].start))
             best = i;
     return best;
 }
@@ -27,7 +41,7 @@ void validate (const Rig& rig)
     for (auto& f : rig)
     {
         if (f.u < 0 || f.u > 32767 || f.a < 1 || f.ch.isEmpty() || f.a + f.ch.length() > 513
-            || ! f.ch.containsOnly ("DRGBWX"))
+            || ! f.ch.containsOnly ("DRGBWXPT"))
             throw Error (String::fromUTF8 ("Revisá perfil o dirección DMX de ") + f.name);
         for (int i = 0; i < f.ch.length(); ++i)
             if (! used.insert (f.u * 512 + f.a + i).second)
@@ -76,8 +90,66 @@ String Fixture::label (int k) const
         case 'G': return "Verde";
         case 'B': return "Azul";
         case 'W': return "Blanco";
+        case 'P': return "Pan";
+        case 'T': return "Tilt";
         default: return "Auxiliar";
     }
+}
+
+String refineLetters (const String& ch, const juce::StringArray& labels)
+{
+    String out;
+    for (int k = 0; k < ch.length(); ++k)
+    {
+        auto c = ch[k];
+        if (c == 'X' && k < labels.size())
+        {
+            auto l = labels[k].toLowerCase().trim();
+            bool fine = l.contains ("fine") || l.contains ("fino") || l.contains ("16") || l.contains ("lsb");
+            if (! fine && (l == "pan" || l.startsWith ("pan ") || l == "pan movement" || l.startsWith ("pan (") || l == "x")) c = 'P';
+            else if (! fine && (l == "tilt" || l.startsWith ("tilt ") || l.startsWith ("tilt (") || l == "y")) c = 'T';
+        }
+        out << String::charToString (c);
+    }
+    return out;
+}
+
+bool isIntensity (const Fixture& f, int k)
+{
+    if (k < 0 || k >= f.ch.length()) return false;
+    auto c = f.ch[k];
+    return c == 'D' || (! f.has ('D') && String ("RGBW").containsChar (c));
+}
+
+void scaleIntensity (const Fixture& f, Row& r, double factor)
+{
+    if (factor >= 1) return;
+    for (int k = 0; k < f.ch.length() && (size_t) k < r.size(); ++k)
+        if (isIntensity (f, k)) r[(size_t) k] = clamp (r[(size_t) k] * juce::jmax (0.0, factor));
+}
+
+void flashRow (const Fixture& f, Row& r)
+{
+    bool dark = true;
+    for (int k = 0; k < f.ch.length() && (size_t) k < r.size(); ++k)
+        if (String ("RGBW").containsChar (f.ch[k]) && r[(size_t) k] > 0) dark = false;
+    int mx = 0;
+    for (int k = 0; k < f.ch.length() && (size_t) k < r.size(); ++k)
+        if (String ("RGBW").containsChar (f.ch[k])) mx = juce::jmax (mx, (int) r[(size_t) k]);
+    for (int k = 0; k < f.ch.length() && (size_t) k < r.size(); ++k)
+    {
+        auto c = f.ch[k];
+        if (c == 'D') r[(size_t) k] = 255;
+        else if (String ("RGBW").containsChar (c))
+            r[(size_t) k] = dark ? (juce::uint8) 255 : (f.has ('D') ? r[(size_t) k] : clamp (r[(size_t) k] * 255.0 / juce::jmax (1, mx)));
+    }
+}
+
+double cycleMs (const Cue& q, double bpm)
+{
+    if (q.frames.empty()) return 0;
+    if (q.timed()) return q.end > 0 ? q.end : (q.times.empty() ? q.fadeMs.value_or (0) : q.times.back() + (q.fades.empty() ? 0 : q.fades.back()));
+    return (double) q.frames.size() * juce::jmax (0.01, q.beats) * 60000.0 / juce::jlimit (30.0, 300.0, bpm);
 }
 
 Frame rest (const Rig& rig)
@@ -150,7 +222,7 @@ Frame mix (const Cue* q, double elapsed, double bpm, const Frame& origin, const 
 // ---------------------------------------------------------------- Capas y efectos
 const juce::StringArray& effectKinds()
 {
-    static const juce::StringArray k { "Pulso", String::fromUTF8 ("Persecución"), "Estrobo", String::fromUTF8 ("Arcoíris"), "Colores" };
+    static const juce::StringArray k { "Pulso", String::fromUTF8 ("Persecución"), "Estrobo", String::fromUTF8 ("Arcoíris"), "Colores", String::fromUTF8 ("Círculo") };
     return k;
 }
 
@@ -234,6 +306,15 @@ void applyEffect (const Effect& e, const Rig& rig, Frame& f, double beatsElapsed
             scaleIntensity (p < juce::jmax (0.12, 1.0 / n) ? 1.0 : 1.0 - size);
         else if (kind == 2)   // Estrobo
             scaleIntensity (p < 0.18 ? 1.0 : 1.0 - size);
+        else if (kind == 5)   // Círculo: mueve Pan y Tilt alrededor de su posición
+        {
+            double a = 2 * juce::MathConstants<double>::pi * p, amp = 60.0 * size;
+            for (int k = 0; k < fx.ch.length() && (size_t) k < row.size(); ++k)
+            {
+                if (fx.ch[k] == 'P') row[(size_t) k] = clamp (row[(size_t) k] + amp * std::sin (a));
+                if (fx.ch[k] == 'T') row[(size_t) k] = clamp (row[(size_t) k] + amp * std::cos (a));
+            }
+        }
         else                  // Arcoíris / Colores: cambia el color, respeta la intensidad
         {
             juce::uint32 rgb;
@@ -445,6 +526,12 @@ var toJson (const Project& p)
             o->setProperty ("fadeIn", q.fadeIn); o->setProperty ("fadeOut", q.fadeOut);
             juce::Array<var> m; for (int i : q.mask) m.add (i); o->setProperty ("mask", m);
         }
+        if (q.inMs > 0) o->setProperty ("inMs", q.inMs);
+        if (q.outMs > 0) o->setProperty ("outMs", q.outMs);
+        if (q.level != 100) o->setProperty ("level", q.level);
+        if (q.speed != 100) o->setProperty ("speed", q.speed);
+        if (q.repeat > 0) o->setProperty ("repeat", q.repeat);
+        if (q.then != -1) o->setProperty ("then", q.then);
         if (q.fadeMs) o->setProperty ("fadeMs", *q.fadeMs);
         if (! q.times.empty())
         {
@@ -466,13 +553,33 @@ var toJson (const Project& p)
         {
             auto* x = new juce::DynamicObject();
             x->setProperty ("cue", bl.cue); x->setProperty ("start", bl.start); x->setProperty ("length", bl.length);
+            if (bl.track) x->setProperty ("track", bl.track);
             blocks.add (var (x));
         }
         o->setProperty ("blocks", blocks);
+        if (! tl.curve.empty())
+        {
+            juce::Array<var> c;
+            for (auto& [ms, v] : tl.curve) { juce::Array<var> pt { ms, v }; c.add (pt); }
+            o->setProperty ("curve", c);
+        }
         shows.add (var (o));
     }
     root->setProperty ("shows", shows);
     { juce::Array<var> pg; for (auto& x : p.pages) pg.add (x); root->setProperty ("pages", pg); }
+    if (! p.groups.empty())
+    {
+        juce::Array<var> gs;
+        for (auto& g : p.groups)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("name", g.name); o->setProperty ("color", g.color);
+            juce::Array<var> m; for (int i : g.fixtures) m.add (i); o->setProperty ("fixtures", m);
+            gs.add (var (o));
+        }
+        root->setProperty ("groups", gs);
+    }
+    if (! p.favorites.isEmpty()) { juce::Array<var> f; for (auto& c : p.favorites) f.add (c); root->setProperty ("favorites", f); }
     if (! p.effects.empty())
     {
         juce::Array<var> fx;
@@ -549,6 +656,7 @@ Project fromJson (const var& d)
         f.x = (float) num (v["x"], 100); f.y = (float) num (v["y"], 100);
         if (auto* l = v["labels"].getArray()) for (auto& t : *l) f.labels.add (t.toString());
         if (auto* d = v["defaults"].getArray()) for (auto& t : *d) f.defaults.push_back (clamp ((double) num (t)));
+        f.ch = refineLetters (f.ch, f.labels);
         p.rig.push_back (f);
     }
     for (auto& v : *cues)
@@ -566,6 +674,12 @@ Project fromJson (const var& d)
             q.fadeOut = juce::jlimit (0.0, 60000.0, num (v["fadeOut"], 600));
             if (auto* m = v["mask"].getArray()) for (auto& x : *m) if (isInt (x)) q.mask.push_back ((int) x);
         }
+        q.inMs = juce::jlimit (0.0, 60000.0, num (v["inMs"], 0));
+        q.outMs = juce::jlimit (0.0, 60000.0, num (v["outMs"], 0));
+        q.level = juce::jlimit (0.0, 100.0, num (v["level"], 100));
+        q.speed = juce::jlimit (10.0, 400.0, num (v["speed"], 100));
+        q.repeat = juce::jlimit (0, 999, (int) num (v["repeat"], 0));
+        q.then = (int) num (v["then"], -1);
         if (auto* fr = v["frames"].getArray()) for (auto& f : *fr) q.frames.push_back (frameFrom (f));
         if (! v["fadeMs"].isVoid()) q.fadeMs = num (v["fadeMs"], -1);
         if (! v["times"].isVoid())
@@ -591,8 +705,14 @@ Project fromJson (const var& d)
                     Block bl;
                     if (! isInt (x["cue"])) throw Error (String::fromUTF8 ("Show inválido"));
                     bl.cue = (int) x["cue"]; bl.start = num (x["start"], -1); bl.length = num (x["length"], -1);
+                    bl.track = juce::jlimit (0, 3, (int) num (x["track"], 0));
                     tl.blocks.push_back (bl);
                 }
+            if (auto* c = v["curve"].getArray())
+                for (auto& pt : *c)
+                    if (auto* a = pt.getArray(); a != nullptr && a->size() == 2)
+                        tl.curve.push_back ({ juce::jmax (0.0, num ((*a)[0], 0)), juce::jlimit (0.0, 100.0, num ((*a)[1], 100)) });
+            std::sort (tl.curve.begin(), tl.curve.end());
             p.shows.push_back (tl);
         }
     if (auto* b = d["bindings"].getDynamicObject())
@@ -605,6 +725,17 @@ Project fromJson (const var& d)
     if (auto* pg = d["pages"].getArray()) { p.pages.clear(); for (auto& x : *pg) p.pages.add (x.toString()); }
     if (p.pages.isEmpty()) p.pages.add ("General");
     for (auto& q : p.cues) if (q.page >= p.pages.size()) q.page = 0;
+    if (auto* gs = d["groups"].getArray())
+        for (auto& v : *gs)
+        {
+            Group g;
+            g.name = v["name"].toString(); g.color = v["color"].toString();
+            if (g.color.isEmpty()) g.color = "#598ff1";
+            if (auto* m = v["fixtures"].getArray()) for (auto& x : *m) if (isInt (x) && (int) x >= 0 && (int) x < (int) p.rig.size()) g.fixtures.push_back ((int) x);
+            p.groups.push_back (g);
+        }
+    if (auto* fv = d["favorites"].getArray()) for (auto& c : *fv) p.favorites.add (c.toString());
+    for (auto& q : p.cues) if (q.then >= (int) p.cues.size() || q.then < -2) q.then = -1;
     if (auto* fx = d["effects"].getArray())
         for (auto& v : *fx)
         {
@@ -882,6 +1013,7 @@ QxfProfile parseQxf (const String& xml)
             }
             mode.order << l;
         }
+        mode.order = refineLetters (mode.order, mode.channels);
         if (! list.empty() && list.size() <= 512) p.modes.push_back (mode);
     }
     if (p.modes.empty()) throw Error (String::fromUTF8 ("Perfil QXF sin modos válidos"));
@@ -908,20 +1040,28 @@ void MidiMapper::handle (const juce::uint8* d, int n, const String& source, doub
         return;
     }
     int type = s >> 4;
-    if (type != 9 && type != 11 && type != 12) return;
+    if (type != 8 && type != 9 && type != 11 && type != 12) return;
     if (n < 2) return;
     int k = d[1];
     bool hasV = n >= 3 && type != 12;
     int v = hasV ? d[2] : 0;
-    String id = String (type == 9 ? "N" : type == 11 ? "CC" : "PC") + String ((s & 15) + 1) + "/" + String (k);
-    if (signal) signal (id + (hasV ? " " + String (v) : String()));
-    if (type == 9 && ! v) return;
-    auto holdKey = source.isNotEmpty() ? source + "|" + id : id;
+    String id = String (type == 9 || type == 8 ? "N" : type == 11 ? "CC" : "PC") + String ((s & 15) + 1) + "/" + String (k);
+    if (signal && type != 8) signal (id + (hasV ? " " + String (v) : String()));
     auto it = bindings->find (id);
-    bool isMaster = it != bindings->end() && it->second.action == "master";
+    if (type == 8 || (type == 9 && ! v))
+    {
+        if (! learn && it != bindings->end() && release) release (it->second);
+        return;
+    }
+    auto holdKey = source.isNotEmpty() ? source + "|" + id : id;
+    bool isMaster = it != bindings->end() && continuous (it->second.action);
     if (type == 11)
     {
-        if (v < 64) held.erase (holdKey);
+        if (v < 64)
+        {
+            if (held.count (holdKey) && it != bindings->end() && ! isMaster && release) release (it->second);
+            held.erase (holdKey);
+        }
         else if (! isMaster && ! learn)
         {
             if (held.count (holdKey)) return;
@@ -930,15 +1070,20 @@ void MidiMapper::handle (const juce::uint8* d, int n, const String& source, doub
     }
     if (learn)
     {
-        if (learn->action == "master" && type != 11) return;
-        if (type == 11 && learn->action != "master" && v >= 64) held.insert (holdKey);
+        if (continuous (learn->action) && type != 11) return;
+        if (type == 11 && ! continuous (learn->action) && v >= 64) held.insert (holdKey);
         (*bindings)[id] = *learn;
         learn.reset();
         if (learned) learned (id);
         return;
     }
     if (it == bindings->end()) return;
-    if (isMaster) { if (master) master ((int) std::lround (v * 100.0 / 127.0)); }
+    if (isMaster)
+    {
+        int pct = (int) std::lround (v * 100.0 / 127.0);
+        if (it->second.action == "master") { if (master) master (pct); }
+        else if (value) value (it->second, pct);
+    }
     else if (type != 11 || v >= 64) { if (fire) fire (it->second); }
 }
 }

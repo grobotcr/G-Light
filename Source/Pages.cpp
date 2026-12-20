@@ -271,7 +271,21 @@ void MonitorPage::resized()
 // ================================================================ Shows
 Rectangle<float> TimelineView::rect (const Block& b) const
 {
-    return { (float) (b.start * pxPerMs) + 10, 40, (float) jmax (6.0, b.length * pxPerMs), 92 };
+    return { (float) (b.start * pxPerMs) + 10, (float) laneY (jlimit (0, lanes - 1, b.track)) + 2, (float) jmax (6.0, b.length * pxPerMs), (float) laneH - 4 };
+}
+
+Point<float> TimelineView::curvePoint (double ms, double v) const
+{
+    return { (float) (ms * pxPerMs) + 10, (float) curveTop() + 6 + (float) ((100 - v) / 100.0 * (curveH - 12)) };
+}
+
+int TimelineView::curveHit (Point<float> p) const
+{
+    if (index < 0 || index >= (int) show.shows.size()) return -1;
+    auto& c = show.shows[(size_t) index].curve;
+    for (int i = 0; i < (int) c.size(); ++i)
+        if (curvePoint (c[(size_t) i].first, c[(size_t) i].second).getDistanceFrom (p) < 8) return i;
+    return -1;
 }
 
 int TimelineView::widthFor() const
@@ -302,8 +316,21 @@ void TimelineView::paint (Graphics& g)
         int s = (int) (t / 1000);
         g.drawText (String (s / 60) + ":" + String (s % 60).paddedLeft ('0', 2), x + 3, 4, 60, 16, Justification::left);
     }
-    g.setColour (Colour (0xff17191e));
-    g.fillRect (0, 36, getWidth(), 100);
+    const char* laneNames[] = { "PRINCIPAL", "CAPA 1", "CAPA 2", "CAPA 3" };
+    for (int k = 0; k < lanes; ++k)
+    {
+        g.setColour (k == 0 ? Colour (0xff17191e) : Colour (0xff14161a));
+        g.fillRect (0, laneY (k), getWidth(), laneH);
+        g.setColour (ui::dim.withAlpha (0.45f));
+        g.setFont (ui::font (9.5f, true));
+        for (int x = 14; x < getWidth(); x += 900)
+            g.drawText (laneNames[k], x, laneY (k) + 2, 90, 12, Justification::left);
+    }
+    g.setColour (Colour (0xff121418));
+    g.fillRect (0, curveTop(), getWidth(), curveH);
+    g.setColour (ui::dim.withAlpha (0.45f));
+    g.setFont (ui::font (9.5f, true));
+    g.drawText ("INTENSIDAD", 14, curveTop() + 2, 120, 12, Justification::left);
     if (index < 0 || index >= (int) show.shows.size())
     {
         g.setColour (ui::dim);
@@ -314,7 +341,7 @@ void TimelineView::paint (Graphics& g)
     auto& tl = show.shows[(size_t) index];
     if (tl.audio.isNotEmpty())
     {
-        Rectangle<float> lane (0, 144, (float) getWidth(), (float) jmax (40, getHeight() - 150));
+        Rectangle<float> lane (0, (float) audioTop(), (float) getWidth(), (float) jmax (40, getHeight() - audioTop() - 4));
         g.setColour (Colour (0xff15171b));
         g.fillRect (lane);
         g.setColour (ui::dim);
@@ -358,6 +385,35 @@ void TimelineView::paint (Graphics& g)
         g.setFont (ui::font (11));
         g.drawText (String (b.length / 1000.0, 1) + " s", r.reduced (8, 6).toNearestInt(), Justification::bottomLeft);
     }
+    // Curva de intensidad
+    {
+        Path p;
+        auto& c = tl.curve;
+        if (c.empty())
+        {
+            g.setColour (ui::dim.withAlpha (0.5f));
+            float y = curvePoint (0, 100).y;
+            float dashes[] = { 4, 4 };
+            g.drawDashedLine (Line<float> (10, y, (float) getWidth(), y), dashes, 2);
+            g.setFont (ui::font (11));
+            g.drawText (String::fromUTF8 ("Clic para dibujar la intensidad del show · doble clic en un punto lo borra"),
+                        Rectangle<int> (140, curveTop() + 20, 520, 20), Justification::left);
+        }
+        else
+        {
+            p.startNewSubPath (10, curvePoint (0, c.front().second).y);
+            for (auto& [ms, v] : c) p.lineTo (curvePoint (ms, v));
+            p.lineTo ((float) getWidth(), curvePoint (0, c.back().second).y);
+            g.setColour (ui::lime);
+            g.strokePath (p, PathStrokeType (2));
+            for (auto& [ms, v] : c)
+            {
+                auto pt = curvePoint (ms, v);
+                g.setColour (Colour (0xff0e1014)); g.fillEllipse (pt.x - 5, pt.y - 5, 10, 10);
+                g.setColour (ui::lime); g.drawEllipse (pt.x - 5, pt.y - 5, 10, 10, 2);
+            }
+        }
+    }
     if (show.playing == index)
     {
         double t = Show::clockMs() - show.showStart;
@@ -371,6 +427,24 @@ void TimelineView::mouseDown (const MouseEvent& e)
 {
     const ScopedLock sl (show.lock);
     mode = none;
+    if (index >= 0 && index < (int) show.shows.size() && e.position.y >= curveTop() && e.position.y < curveTop() + curveH)
+    {
+        auto& c = show.shows[(size_t) index].curve;
+        int hit = curveHit (e.position);
+        if (hit < 0)
+        {
+            double ms = jmax (0.0, (e.position.x - 10) / pxPerMs);
+            double v = jlimit (0.0, 100.0, 100 - (double) (e.position.y - (float) curveTop() - 6) / (curveH - 12) * 100);
+            if (c.empty()) c.push_back ({ 0, 100 });
+            c.push_back ({ ms, std::round (v) });
+            std::sort (c.begin(), c.end());
+            hit = curveHit (e.position);
+        }
+        grabPoint = hit;
+        mode = curve;
+        repaint();
+        return;
+    }
     selected = -1;
     if (index >= 0 && index < (int) show.shows.size())
     {
@@ -393,6 +467,19 @@ void TimelineView::mouseDown (const MouseEvent& e)
 
 void TimelineView::mouseDrag (const MouseEvent& e)
 {
+    if (mode == curve)
+    {
+        const ScopedLock sl (show.lock);
+        if (index < 0 || index >= (int) show.shows.size()) return;
+        auto& c = show.shows[(size_t) index].curve;
+        if (grabPoint < 0 || grabPoint >= (int) c.size()) return;
+        double lo = grabPoint > 0 ? c[(size_t) grabPoint - 1].first : 0;
+        double hi = grabPoint + 1 < (int) c.size() ? c[(size_t) grabPoint + 1].first : 1e9;
+        c[(size_t) grabPoint].first = jlimit (lo, hi, std::round ((e.position.x - 10) / pxPerMs / 100.0) * 100.0);
+        c[(size_t) grabPoint].second = std::round (jlimit (0.0, 100.0, 100 - (double) (e.position.y - (float) curveTop() - 6) / (curveH - 12) * 100));
+        repaint();
+        return;
+    }
     if (mode == none || selected < 0) return;
     {
         const ScopedLock sl (show.lock);
@@ -400,7 +487,11 @@ void TimelineView::mouseDrag (const MouseEvent& e)
         auto& b = show.shows[(size_t) index].blocks[(size_t) selected];
         double delta = (e.position.x - grabX) / pxPerMs;
         auto snap = [] (double ms) { return std::round (ms / 250.0) * 250.0; };
-        if (mode == move) b.start = jmax (0.0, snap (grabStart + delta));
+        if (mode == move)
+        {
+            b.start = jmax (0.0, snap (grabStart + delta));
+            b.track = jlimit (0, lanes - 1, (int) ((e.position.y - laneTop) / (laneH + laneGap)));
+        }
         else b.length = jmax (250.0, snap (grabLength + delta));
     }
     if (onSelect) onSelect();
@@ -413,8 +504,22 @@ void TimelineView::mouseUp (const MouseEvent&)
     mode = none;
 }
 
-void TimelineView::mouseDoubleClick (const MouseEvent&)
+void TimelineView::mouseDoubleClick (const MouseEvent& e)
 {
+    if (e.position.y >= curveTop() && e.position.y < curveTop() + curveH)
+    {
+        {
+            const ScopedLock sl (show.lock);
+            int hit = curveHit (e.position);
+            if (hit < 0 || index < 0 || index >= (int) show.shows.size()) return;
+            auto& c = show.shows[(size_t) index].curve;
+            c.erase (c.begin() + hit);
+            if (c.size() == 1 && c[0].second == 100) c.clear();
+        }
+        repaint();
+        if (onChange) onChange();
+        return;
+    }
     int cue = -1;
     {
         const ScopedLock sl (show.lock);
@@ -440,8 +545,8 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
     time.setJustificationType (Justification::centredRight);
     styleLabel (blockLabel, 13, ui::text);
     styleLabel (help, 12.5f, ui::dim);
-    help.setText (u8 ("«♪ Show desde canción» arma todo solo a partir de un audio. Arrastrá un bloque para moverlo y su borde derecho para cambiar la duración (pasos de 0,25 s). Doble clic: vista previa. "
-                      "Si dos bloques se pisan, manda el que empieza después. Al terminar sin bucle, queda la última escena."), dontSendNotification);
+    help.setText (u8 ("«♪ Show desde canción» arma todo solo a partir de un audio. Arrastrá un bloque para moverlo (también a otra pista) y su borde derecho para cambiar la duración. Doble clic: vista previa. "
+                      "Las pistas CAPA suman escenas encima de la principal. En INTENSIDAD, clic agrega un punto y doble clic lo borra."), dontSendNotification);
     bPlay.setColour (TextButton::textColourOffId, ui::lime);
     bLoop.setClickingTogglesState (true);
     duration.setInputRestrictions (6, "0123456789.,");
@@ -514,7 +619,9 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
             auto* tl = current();
             Block b;
             b.cue = cueSel.getSelectedItemIndex();
-            b.start = tl->length();
+            if (timeline.selected >= 0 && timeline.selected < (int) tl->blocks.size()) b.track = tl->blocks[(size_t) timeline.selected].track;
+            b.start = 0;
+            for (auto& x : tl->blocks) if (x.track == b.track) b.start = jmax (b.start, x.end());
             b.length = 8000;
             tl->blocks.push_back (b);
             timeline.selected = (int) tl->blocks.size() - 1;
@@ -644,7 +751,7 @@ void ShowPage::resized()
     bZoomIn.setBounds (row.removeFromRight (34)); row.removeFromRight (4);
     bZoomOut.setBounds (row.removeFromRight (34));
     help.setBounds (r.removeFromBottom (40));
-    view.setBounds (r.withTrimmedTop (10).withHeight (jmin (r.getHeight() - 10, 250)));
+    view.setBounds (r.withTrimmedTop (10));
     selectionChanged();
 }
 
@@ -659,6 +766,17 @@ IOPage::IOPage()
     header (hMidi, "ENTRADAS MIDI");
     header (hWeb, "CONTROL WEB (CELULAR O TABLET)");
     header (hQlc, "QLC+");
+    header (hOsc, "CONTROL OSC (TOUCHOSC, COMPANION, STREAM DECK, QLAB)");
+    oscPortLabel.setText ("Puerto UDP", dontSendNotification);
+    oscNote.setText (String::fromUTF8 ("Direcciones: /glight/cue/N · /glight/next · /glight/prev · /glight/pause · /glight/stop · /glight/blackout · /glight/release · "
+                                        "/glight/fx/N · /glight/master 0–1 · /glight/group/N 0–1 · /glight/group/N/flash 1|0 · /glight/blind 1|0 · /glight/tap. "
+                                        "También podés asignar cualquier dirección con Aprender MIDI."), dontSendNotification);
+    for (auto* l : { &oscPortLabel, &oscNote }) { l->setFont (ui::font (12.5f)); l->setColour (Label::textColourId, ui::dim); content.addAndMakeVisible (l); }
+    oscNote.setJustificationType (Justification::topLeft);
+    for (auto* c : std::initializer_list<Component*> { &oscOn, &oscPort, &applyOsc }) content.addAndMakeVisible (c);
+    oscPort.setInputRestrictions (5, "0123456789");
+    oscPort.setJustification (Justification::centredLeft); oscPort.setIndents (8, 0);
+    applyOsc.onClick = [this] { if (onOsc) onOsc (oscOn.getToggleState(), jlimit (1024, 65535, oscPort.getText().getIntValue())); };
     for (auto* l : { &cols, &midiNote, &webUrls, &qlcNote, &countLabel, &webPortLabel, &webPinLabel })
     {
         styleLabel (*l, 12.5f, ui::dim);
@@ -808,6 +926,10 @@ void IOPage::load (const State& s)
     if (clock.getSelectedId() == 0) clock.setSelectedId (1, dontSendNotification);
     if (devices.isEmpty()) midiNote.setText (u8 ("No hay entradas MIDI. Conectá el controlador o abrí GLoop/rtpMIDI y tocá «Buscar dispositivos»."), dontSendNotification);
 
+    oscOn.setToggleState (s.osc, dontSendNotification);
+    oscPort.setText (String (s.oscPort), false);
+    if (s.oscError.isNotEmpty()) oscNote.setColour (Label::textColourId, ui::red);
+    else oscNote.setColour (Label::textColourId, ui::dim);
     webOn.setToggleState (s.web, dontSendNotification);
     webPort.setText (String (s.webPort), false);
     webPin.setText (s.webPin, false);
@@ -887,6 +1009,15 @@ void IOPage::layoutContent()
     y += 36;
     webUrls.setBounds (0, y, w, 22);
     y += 44;
+
+    hOsc.setBounds (0, y, 600, 20); y += 26;
+    oscOn.setBounds (0, y, 200, 30);
+    oscPortLabel.setBounds (210, y, 80, 30);
+    oscPort.setBounds (292, y, 80, 30);
+    applyOsc.setBounds (384, y, 100, 30);
+    y += 36;
+    oscNote.setBounds (0, y, jmin (w, 900), 40);
+    y += 56;
 
     for (auto* c : std::initializer_list<Component*> { &hQlc, &qlcNote, &launchQlc, &toggleQlc }) c->setVisible (false);
     content.setSize (w, y);

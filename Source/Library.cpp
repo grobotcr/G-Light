@@ -57,6 +57,7 @@ void Library::load (const void* data, size_t size)
                 if (auto* names = (*m)[2].getArray()) for (auto& n : *names) mode.channels.add (n.toString());
                 if (auto* defs = (*m)[3].getArray()) for (auto& d : *defs) mode.defaults.push_back ((int) d);
                 mode.defaults.resize ((size_t) mode.order.length(), 0);
+                mode.order = refineLetters (mode.order, mode.channels);
                 if (mode.order.length() > 0 && mode.order.length() == mode.channels.size()) e.modes.push_back (mode);
             }
         if (! e.modes.empty()) entries.push_back (std::move (e));
@@ -133,7 +134,7 @@ void Library::userFromVar (const juce::var& v)
                     if (auto* d = mv["defaults"].getArray()) for (auto& c : *d) m.defaults.push_back ((int) c);
                     m.defaults.resize ((size_t) m.order.length(), 0);
                     while (m.channels.size() < m.order.length()) m.channels.add ("Canal " + String (m.channels.size() + 1));
-                    if (m.order.isNotEmpty() && m.order.containsOnly ("DRGBWX")) e.modes.push_back (m);
+                    if (m.order.isNotEmpty() && m.order.containsOnly ("DRGBWXPT")) e.modes.push_back (m);
                 }
             if (! e.modes.empty() && e.model.isNotEmpty()) addUser (e);
         }

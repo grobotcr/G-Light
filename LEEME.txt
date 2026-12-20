@@ -1,7 +1,7 @@
-G-LIGHT 1.5 · Controlador DMX nativo para Windows, Mac y Linux
+G-LIGHT 1.6 · Controlador DMX nativo para Windows, Mac y Linux
 
 INSTALAR EN WINDOWS (10 y 11, 64 bits)
-- Instalador: ejecutá G-Light-1.5.0-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.6.0-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -10,15 +10,15 @@ INSTALAR EN WINDOWS (10 y 11, 64 bits)
   si permitís la red. Aceptá en redes privadas.
 
 INSTALAR EN MAC (macOS 11 o más nuevo, Apple Silicon o Intel)
-- Abrí G-Light-1.5.0-Mac.dmg y arrastrá G-Light a Aplicaciones.
+- Abrí G-Light-1.6.0-Mac.dmg y arrastrá G-Light a Aplicaciones.
 - No está firmado por Apple: la primera vez hacé clic derecho sobre G-Light > Abrir >
   Abrir. Si dice que "está dañado", en Terminal: xattr -cr /Applications/G-Light.app
 - La interfaz Open DMX (FTDI) aparece sola como "FTDI (S/N …)": macOS ya trae el
   controlador. Cerrá QLC+ antes, porque no pueden usarla los dos a la vez.
 
 INSTALAR EN LINUX (Ubuntu 20.04+, Linux Mint 20+, Debian 11+, Zorin, Pop!_OS…)
-- Paquete: doble clic en G-Light-1.5.0-Linux-amd64.deb, o en una terminal:
-  sudo apt install ./G-Light-1.5.0-Linux-amd64.deb
+- Paquete: doble clic en G-Light-1.6.0-Linux-amd64.deb, o en una terminal:
+  sudo apt install ./G-Light-1.6.0-Linux-amd64.deb
   Queda en el menú de aplicaciones y ya da permiso a la interfaz USB.
 - Portátil (cualquier distribución de 64 bits): descomprimí el .tar.gz, ejecutá una
   vez instalar-permisos-usb.sh (pide tu contraseña) y abrí G-Light.
@@ -38,6 +38,30 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Retirar luces ya no borra las escenas.
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
+
+NOVEDADES 1.6
+- Pestaña MEZCLADOR:
+  · Anterior / Pausa / Siguiente (también con las flechas ← → y la barra espaciadora).
+  · Escena activa: perillas de Intensidad y Velocidad en vivo (doble clic = 100 %).
+  · Grupos: seleccioná luces y "＋ Grupo con la selección". Cada grupo tiene fader,
+    Flash (mientras lo mantenés), Estrobo y Solo. Tocá el nombre para seleccionar sus
+    luces; clic derecho para renombrar, cambiar luces o borrar.
+  · A ciegas: la salida queda fija mientras preparás escenas; al apagarlo vuelve con
+    fundido.
+  · Audio en vivo: "Entrada de audio…" elige el micrófono o la consola. "Ritmo por
+    audio" ajusta el BPM solo; "Sonido a luz" hace que la intensidad siga la música.
+- Reproducción por escena (clic derecho > Reproducción): fundido de entrada, fundido
+  de salida (con STOP), cantidad de vueltas y qué hacer al terminar (quedarse, apagarse
+  o saltar a otra escena).
+- Shows con 4 pistas: PRINCIPAL y CAPA 1–3 (arrastrá un bloque a otra pista) y una
+  curva de INTENSIDAD (clic agrega un punto, arrastrar lo mueve, doble clic lo borra).
+- Cabezas móviles: los canales Pan y Tilt se reconocen solos; el Inspector muestra un
+  pad XY. Nuevo efecto "Círculo" para mover las cabezas.
+- Colores favoritos debajo de la rueda (+ guarda el color; clic derecho lo quita).
+- Atajos: Aprender MIDI ahora también acepta teclas del teclado y mensajes OSC, y suma
+  Siguiente, Anterior, Pausa, A ciegas y los controles de cada grupo.
+- OSC (Entradas/Salidas): TouchOSC, Bitfocus Companion, Stream Deck, QLab…
+- Pestañas más cortas: Desk = Simple Desk, Patch = Patch y universos.
 
 NOVEDADES 1.5
 - Capas: clic derecho en una escena > "Usar como capa". Una capa se enciende ENCIMA de

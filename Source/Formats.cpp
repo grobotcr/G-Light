@@ -43,6 +43,8 @@ static String letterFor (const String& attr)
     if (a == "coloradd_g" || a == "colorrgb_green") return "G";
     if (a == "coloradd_b" || a == "colorrgb_blue") return "B";
     if (a == "coloradd_w" || a == "colorrgb_white") return "W";
+    if (a == "pan") return "P";
+    if (a == "tilt") return "T";
     return "X";
 }
 

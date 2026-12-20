@@ -95,10 +95,20 @@ public:
     int widthFor() const;
 private:
     juce::Rectangle<float> rect (const Block&) const;
+public:
+    static constexpr int laneTop = 34, laneH = 54, laneGap = 4, lanes = 4;
+    static int laneY (int k) { return laneTop + k * (laneH + laneGap); }
+    static int curveTop() { return laneY (lanes) + 2; }
+    static constexpr int curveH = 64;
+    static int audioTop() { return curveTop() + curveH + 8; }
+private:
+    juce::Point<float> curvePoint (double ms, double v) const;
+    int curveHit (juce::Point<float>) const;
     Show& show;
-    enum { none, move, resize } mode = none;
+    enum { none, move, resize, curve } mode = none;
     double grabStart = 0, grabLength = 0;
     float grabX = 0;
+    int grabPoint = -1;
 };
 
 class ShowPage : public juce::Component
@@ -146,12 +156,16 @@ public:
         juce::String webPin;
         juce::StringArray webUrls;
         bool qlcConnected = false;
+        bool osc = false;
+        int oscPort = 8000;
+        juce::String oscError;
     };
     void load (const State&);
     void statusFor (std::function<juce::String (int)>);
     std::function<void (Routing, int universes)> onRouting;
     std::function<void (juce::StringArray, juce::String)> onMidi;
     std::function<void (bool, int, juce::String)> onWeb;
+    std::function<void (bool, int)> onOsc;
     std::function<void()> onLaunchQlc, onToggleQlc;
 private:
     struct Row
@@ -171,9 +185,10 @@ private:
     juce::ComboBox count, clock;
     juce::TextButton applyOut { "Aplicar salidas" }, allOff { "Apagar todas" }, applyMidi { "Aplicar MIDI" }, rescan { "Buscar dispositivos" },
         applyWeb { "Aplicar" }, launchQlc { "Abrir QLC+ con servidor web" }, toggleQlc { "Conectar a la consola virtual" };
-    juce::ToggleButton webOn { "Activar control web" };
-    juce::TextEditor webPort, webPin;
-    juce::Label webPortLabel, webPinLabel;
+    juce::ToggleButton webOn { "Activar control web" }, oscOn { "Recibir OSC" };
+    juce::TextEditor webPort, webPin, oscPort;
+    juce::Label webPortLabel, webPinLabel, hOsc, oscPortLabel, oscNote;
+    juce::TextButton applyOsc { "Aplicar" };
     juce::OwnedArray<Row> rows;
     juce::OwnedArray<juce::Label> colLabels;
     juce::OwnedArray<juce::ToggleButton> midiToggles;

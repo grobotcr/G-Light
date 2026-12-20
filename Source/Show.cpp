@@ -7,6 +7,10 @@ using juce::String;
 void Show::tick (double t)
 {
     const juce::ScopedLock sl (lock);
+    double dt = lastTick < 0 ? 0 : juce::jlimit (0.0, 1000.0, t - lastTick);
+    lastTick = t;
+    std::map<int, double> wanted;   // capas que pide el show: escena → inicio
+    double curve = 100;
     if (playing >= 0 && playing < (int) shows.size())
     {
         auto& tl = shows[(size_t) playing];
@@ -31,12 +35,55 @@ void Show::tick (double t)
                         start = showStart + tl.blocks[(size_t) b].start;
                     }
                 }
+                for (auto& bl : tl.blocks)
+                    if (bl.track > 0 && bl.start <= pos && pos < bl.end() && bl.cue < (int) cues.size())
+                        wanted[bl.cue] = showStart + bl.start;
+                curve = tl.curveAt (pos);
             }
         }
     }
     else playing = -1;
+
+    // Pistas 2–4 del show: encienden y apagan capas
+    for (auto& [c, st] : wanted)
+    {
+        bool have = false;
+        for (auto& L : layers) if (L.cue == c && L.fromShow && L.releaseAt < 0) have = true;
+        if (! have) { LayerRun L; L.cue = c; L.start = st; L.fromShow = true; layers.push_back (L); }
+    }
+    for (auto& L : layers)
+        if (L.fromShow && L.releaseAt < 0 && ! wanted.count (L.cue)) { L.releaseAt = t; L.releaseFrom = 1; }
+
     const Cue* q = (active >= 0 && active < (int) cues.size()) ? &cues[(size_t) active] : nullptr;
-    now = mix (q, t - start, bpm, origin, base);
+    if (q != nullptr && playing < 0)
+    {
+        if (! paused) elapsed += dt * q->speed / 100.0;
+        if (q->repeat > 0)
+        {
+            double len = cycleMs (*q, bpm);
+            if (len > 0 && elapsed >= len * q->repeat)
+            {
+                int then = q->then;
+                if (then >= 0 && then < (int) cues.size() && then != active && ! cues[(size_t) then].layer)
+                {
+                    go (then);
+                    q = &cues[(size_t) active];
+                }
+                else if (then == -2) { fadeOutMain(); q = nullptr; }
+                else elapsed = len * q->repeat - 1;
+            }
+        }
+    }
+    else elapsed = t - start;
+    now = mix (q, elapsed, bpm, origin, base);
+    if (q != nullptr && q->level < 100)
+        for (size_t i = 0; i < rig.size() && i < now.size(); ++i) scaleIntensity (rig[i], now[i], q->level / 100.0);
+    if (xfAt >= 0)
+    {
+        double m = xfMs > 0 ? (t - xfAt) / xfMs : 1;
+        if (m >= 1 || xfFrom.size() != now.size()) xfAt = -1;
+        else now = blend (xfFrom, now, m);
+    }
     out = now;
 
     // Capas: de menor a mayor prioridad; a igual prioridad, la última encendida queda arriba
@@ -86,6 +133,144 @@ void Show::tick (double t)
     }
     std::sort (fxDead.rbegin(), fxDead.rend());
     for (int k : fxDead) fxRuns.erase (fxRuns.begin() + k);
+
+    // Mezclador por grupos: solo, nivel, flash y estrobo
+    if (! groups.empty())
+    {
+        groupLive.resize (groups.size());
+        std::vector<char> soloed (rig.size(), 0);
+        bool anySolo = false;
+        for (size_t g = 0; g < groups.size(); ++g)
+            if (groupLive[g].solo) { anySolo = true; for (int i : groups[g].fixtures) if (i >= 0 && i < (int) rig.size()) soloed[(size_t) i] = 1; }
+        if (anySolo)
+            for (size_t i = 0; i < rig.size() && i < out.size(); ++i) if (! soloed[i]) scaleIntensity (rig[i], out[i], 0);
+        bool strobeOff = std::fmod (t, 100.0) > 35;
+        for (size_t g = 0; g < groups.size(); ++g)
+            for (int i : groups[g].fixtures)
+            {
+                if (i < 0 || i >= (int) rig.size() || (size_t) i >= out.size()) continue;
+                auto& L = groupLive[g];
+                if (L.level < 100) scaleIntensity (rig[(size_t) i], out[(size_t) i], L.level / 100.0);
+                if (L.flash) flashRow (rig[(size_t) i], out[(size_t) i]);
+                if (L.strobe && strobeOff) scaleIntensity (rig[(size_t) i], out[(size_t) i], 0);
+            }
+    }
+    // Curva de intensidad del show y sonido a luz
+    double general = curve / 100.0;
+    if (soundToLight) general *= 1.0 - soundDepth / 100.0 * (1.0 - juce::jlimit (0.0f, 1.0f, soundLevel.load()));
+    if (general < 1)
+        for (size_t i = 0; i < rig.size() && i < out.size(); ++i) scaleIntensity (rig[i], out[i], general);
+}
+
+void Show::next()
+{
+    const juce::ScopedLock sl (lock);
+    std::vector<int> list;
+    for (int i = 0; i < (int) cues.size(); ++i)
+        if (! cues[(size_t) i].layer && (deckPage < 0 || cues[(size_t) i].page == deckPage)) list.push_back (i);
+    if (list.empty()) return;
+    auto it = std::find (list.begin(), list.end(), active);
+    go (it == list.end() || ++it == list.end() ? list.front() : *it);
+}
+
+void Show::prev()
+{
+    const juce::ScopedLock sl (lock);
+    std::vector<int> list;
+    for (int i = 0; i < (int) cues.size(); ++i)
+        if (! cues[(size_t) i].layer && (deckPage < 0 || cues[(size_t) i].page == deckPage)) list.push_back (i);
+    if (list.empty()) return;
+    auto it = std::find (list.begin(), list.end(), active);
+    go (it == list.end() || it == list.begin() ? list.back() : *(it - 1));
+}
+
+void Show::togglePause()
+{
+    const juce::ScopedLock sl (lock);
+    paused = ! paused;
+}
+
+void Show::fadeOutMain()
+{
+    const juce::ScopedLock sl (lock);
+    double ms = (active >= 0 && active < (int) cues.size()) ? cues[(size_t) active].outMs : 0;
+    if (ms > 0) { xfFrom = now; xfAt = clockMs(); xfMs = ms; }
+    playing = -1;
+    manual();
+    base = rest (rig);
+    now = ms > 0 ? now : base;
+    paused = false;
+}
+
+void Show::setPlayback (int cue, double inMs, double outMs, int repeat, int then)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (cue < 0 || cue >= (int) cues.size()) return;
+        auto& c = cues[(size_t) cue];
+        c.inMs = juce::jlimit (0.0, 60000.0, inMs);
+        c.outMs = juce::jlimit (0.0, 60000.0, outMs);
+        c.repeat = juce::jlimit (0, 999, repeat);
+        c.then = (then >= -2 && then < (int) cues.size() && then != cue) ? then : -1;
+    }
+    notify();
+}
+
+void Show::setCueLive (int cue, double level, double speed)
+{
+    const juce::ScopedLock sl (lock);
+    if (cue < 0 || cue >= (int) cues.size()) return;
+    cues[(size_t) cue].level = juce::jlimit (0.0, 100.0, level);
+    cues[(size_t) cue].speed = juce::jlimit (10.0, 400.0, speed);
+}
+
+void Show::addGroup (const Group& g)
+{
+    { const juce::ScopedLock sl (lock); groups.push_back (g); groupLive.resize (groups.size()); }
+    notify();
+}
+
+void Show::updateGroup (int i, const Group& g)
+{
+    { const juce::ScopedLock sl (lock); if (i >= 0 && i < (int) groups.size()) groups[(size_t) i] = g; }
+    notify();
+}
+
+void Show::deleteGroup (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) groups.size()) return;
+        groups.erase (groups.begin() + i);
+        if (i < (int) groupLive.size()) groupLive.erase (groupLive.begin() + i);
+        for (auto it = bindings.begin(); it != bindings.end();)
+        {
+            auto& a = it->second.action;
+            if (a.startsWith ("grp:") && a.fromFirstOccurrenceOf (":", false, false).upToFirstOccurrenceOf (":", false, false).getIntValue() == i)
+            { it = bindings.erase (it); continue; }
+            if (a.startsWith ("grp:"))
+            {
+                int k = a.fromFirstOccurrenceOf (":", false, false).upToFirstOccurrenceOf (":", false, false).getIntValue();
+                if (k > i) a = "grp:" + String (k - 1) + ":" + a.fromLastOccurrenceOf (":", false, false);
+            }
+            ++it;
+        }
+    }
+    notify();
+}
+
+Show::GroupLive& Show::live (int i)
+{
+    groupLive.resize (groups.size());
+    return groupLive[(size_t) juce::jlimit (0, juce::jmax (0, (int) groupLive.size() - 1), i)];
+}
+
+void Show::setBlind (bool on)
+{
+    const juce::ScopedLock sl (lock);
+    if (on == blind) return;
+    if (on) { blindFrame = out.size() == rig.size() ? out : now; blind = true; blindOffAt = -1; }
+    else { blind = false; blindOffAt = clockMs(); }
 }
 
 bool Show::layerOn (int cue) const
@@ -203,7 +388,15 @@ void Show::releaseAll()
 Levels Show::output()
 {
     const juce::ScopedLock sl (lock);
-    auto lv = levels (rig, out.size() == rig.size() ? out : now, black, master);
+    Frame shown = out.size() == rig.size() ? out : now;
+    if (blind && blindFrame.size() == rig.size()) shown = blindFrame;
+    else if (blindOffAt >= 0)
+    {
+        double m = (clockMs() - blindOffAt) / 800.0;
+        if (m >= 1 || blindFrame.size() != shown.size()) blindOffAt = -1;
+        else shown = blend (blindFrame, shown, m);
+    }
+    auto lv = levels (rig, shown, black, master);
     auto t = clockMs();
     for (int u : inputMerge)
     {
@@ -267,6 +460,7 @@ void Show::stopShow()
 {
     const juce::ScopedLock sl (lock);
     playing = -1; playBlock = -1;
+    for (auto& L : layers) if (L.fromShow && L.releaseAt < 0) { L.releaseAt = clockMs(); L.releaseFrom = 1; }
 }
 
 double Show::showTime()
@@ -285,8 +479,8 @@ void Show::load (const Project& p)
 {
     {
         const juce::ScopedLock sl (lock);
-        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows; pages = p.pages; effects = p.effects;
-        layers.clear(); fxRuns.clear();
+        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows; pages = p.pages; effects = p.effects; groups = p.groups; favorites = p.favorites;
+        layers.clear(); fxRuns.clear(); groupLive.assign (groups.size(), {}); xfAt = -1; blind = false;
         if (pages.isEmpty()) pages.add ("General");
         active = -1; playing = -1; desk.clear();
         base = rest (rig); now = base; origin = base;
@@ -300,7 +494,7 @@ Project Show::project()
 {
     const juce::ScopedLock sl (lock);
     Project p;
-    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows; p.pages = pages; p.effects = effects;
+    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows; p.pages = pages; p.effects = effects; p.groups = groups; p.favorites = favorites;
     return p;
 }
 
@@ -309,7 +503,8 @@ void Show::clear()
     {
         const juce::ScopedLock sl (lock);
         rig.clear(); cues.clear(); bindings.clear(); sel.clear(); shows.clear(); desk.clear();
-        effects.clear(); layers.clear(); fxRuns.clear();
+        effects.clear(); layers.clear(); fxRuns.clear(); groups.clear(); groupLive.clear(); favorites.clear();
+        blind = false; xfAt = -1;
         pages = { "General" };
         active = -1; playing = -1; base.clear(); now.clear(); origin.clear();
     }
@@ -333,12 +528,18 @@ void Show::add (const String& name, const String& map, int u, int a, int n, cons
         {
             Fixture f;
             f.name = name + " " + String (i + 1);
-            f.ch = map.toUpperCase().removeCharacters (" ");
+            f.ch = refineLetters (map.toUpperCase().removeCharacters (" "), labels);
             f.u = u; f.a = a + i * f.ch.length();
             f.x = (float) (95 + 910 * ((i + .5) / n));
             f.y = (float) (100 + (rig.size() % 4) * 100);
             f.labels = labels;
             for (auto v : defaults) f.defaults.push_back (clamp (v));
+            for (int k = 0; k < f.ch.length(); ++k)   // cabezas móviles: reposo al centro
+                if ((f.ch[k] == 'P' || f.ch[k] == 'T') && f.def (k) == 0)
+                {
+                    if ((int) f.defaults.size() <= k) f.defaults.resize ((size_t) k + 1, 0);
+                    f.defaults[(size_t) k] = 128;
+                }
             next.push_back (f);
         }
         validate (next);
@@ -425,7 +626,10 @@ void Show::removeSelected()
         keep (rig); keep (base); keep (now); keep (origin); out = now;
         for (auto& q : cues) { for (auto& f : q.frames) keep (f); remap (q.mask); }
         for (auto& e : effects) remap (e.fixtures);
+        for (auto& g : groups) remap (g.fixtures);
         for (auto& L : layers) keep (L.origin);
+        xfAt = -1; blindOffAt = -1;
+        if (blind) keep (blindFrame);
         sel.clear();
     }
     notify();
@@ -460,21 +664,41 @@ void Show::setChannel (int i, int j, int v)
     notify();
 }
 
+void Show::setPanTilt (int pan, int tilt)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        manual();
+        for (int i : sel)
+        {
+            if (i < 0 || i >= (int) rig.size() || (size_t) i >= base.size()) continue;
+            auto& f = rig[(size_t) i];
+            for (int k = 0; k < f.ch.length() && (size_t) k < base[(size_t) i].size(); ++k)
+            {
+                if (f.ch[k] == 'P') base[(size_t) i][(size_t) k] = clamp (pan);
+                if (f.ch[k] == 'T') base[(size_t) i][(size_t) k] = clamp (tilt);
+            }
+        }
+        now = base;
+    }
+    notify();
+}
+
 void Show::go (int i, bool fromShow)
 {
     const juce::ScopedLock sl (lock);
     if (i < 0 || i >= (int) cues.size()) return;
     if (cues[(size_t) i].layer && ! fromShow) { toggleLayer (i); return; }
     if (! fromShow) playing = -1;
-    origin = now; active = i; start = clockMs();
+    auto& c = cues[(size_t) i];
+    if (! fromShow && c.inMs > 0 && now.size() == rig.size()) { xfFrom = now; xfAt = clockMs(); xfMs = c.inMs; }
+    origin = now; active = i; start = clockMs(); elapsed = 0; paused = false;
 }
 
 void Show::stop()
 {
     const juce::ScopedLock sl (lock);
-    playing = -1;
-    manual();
-    base = rest (rig);
+    fadeOutMain();
     releaseAll();
 }
 
@@ -526,6 +750,7 @@ void Show::deleteCue (int i)
         if (active == i) manual();
         else if (active > i) --active;
         cues.erase (cues.begin() + i);
+        for (auto& c : cues) { if (c.then == i) c.then = -1; else if (c.then > i) --c.then; }
         {
             std::vector<LayerRun> keepL;
             for (auto L : layers) { if (L.cue == i) continue; if (L.cue > i) --L.cue; keepL.push_back (L); }
@@ -601,6 +826,7 @@ void Show::moveCue (int from, int to)
         };
         if (active >= 0) active = map (active);
         for (auto& L : layers) L.cue = map (L.cue);
+        for (auto& c : cues) if (c.then >= 0) c.then = map (c.then);
         for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = map (b.cue);
         for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = map (t.cue);
     }

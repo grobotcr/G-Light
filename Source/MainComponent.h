@@ -5,6 +5,10 @@
 #include "PatchPage.h"
 #include "Web.h"
 #include "Song.h"
+#include "Mixer.h"
+#include "Sound.h"
+#include <juce_osc/juce_osc.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_devices/juce_audio_devices.h>
 
 namespace gl
@@ -119,9 +123,39 @@ public:
     void paint (juce::Graphics& g) override { if (onPaint) onPaint (g); }
 };
 
+// Colores favoritos debajo de la rueda
+class FavBar : public juce::Component
+{
+public:
+    explicit FavBar (Show& s) : show (s) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    std::function<void (juce::Colour)> onPick;
+    std::function<void()> onAdd;
+    std::function<void (int)> onRemove;
+private:
+    juce::Rectangle<int> slot (int i) const;
+    Show& show;
+};
+
+// Pad XY para Pan y Tilt
+class XYPad : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { set (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { set (e); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { pan = tilt = 128; if (onChange) onChange (pan, tilt); repaint(); }
+    int pan = 128, tilt = 128;
+    std::function<void (int, int)> onChange;
+private:
+    void set (const juce::MouseEvent&);
+};
+
 class MainComponent : public juce::Component,
                       private juce::Timer,
                       private juce::MidiInputCallback,
+                      private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>,
                       public juce::FileDragAndDropTarget
 {
 public:
@@ -272,6 +306,24 @@ private:
     CueDeck deck { show };
     PageTabs pageTabs { show };
     FxBar fxBar { show };
+    FavBar favBar { show };
+    XYPad xyPad;
+    MixerPage mixerPage { show };
+    SoundInput sound;
+    bool soundOpen = false, followBeat = false;
+    double lastBeatApply = 0;
+    int mixerTick = 0;
+    std::unique_ptr<juce::OSCReceiver> osc;
+    bool oscOn = false; int oscPort = 8000; juce::String oscError;
+    void oscMessageReceived (const juce::OSCMessage&) override;
+    void applyOsc (bool on, int port);
+    bool ensureAudio (bool input);
+    void audioSetup();
+    void groupMenu (int i);
+    void addGroup();
+    void selectGroup (int i);
+    void playbackDialog (int i);
+    void setGroupFlash (int g, bool on);
     int stepTarget = -1, lastLive = -1;
     void effectDialog (int i);
     void effectMenu (int i);

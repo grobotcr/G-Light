@@ -5,10 +5,10 @@ namespace gl
 using namespace juce;
 
 static String u8 (const char* s) { return String::fromUTF8 (s); }
-static const char* letters = "DRGBWX";
+static const char* letters = "DRGBWXPT";
 static StringArray typeNames()
 {
-    return { u8 ("Intensidad / dimmer (D)"), "Rojo (R)", "Verde (G)", "Azul (B)", "Blanco (W)", u8 ("Otro: estrobo, modo, macro, motor… (X)") };
+    return { u8 ("Intensidad / dimmer (D)"), "Rojo (R)", "Verde (G)", "Azul (B)", "Blanco (W)", u8 ("Otro: estrobo, modo, macro, motor… (X)"), u8 ("Pan, movimiento horizontal (P)"), u8 ("Tilt, movimiento vertical (T)") };
 }
 static String defaultName (int type, int k)
 {
@@ -19,6 +19,8 @@ static String defaultName (int type, int k)
         case 2: return "Verde";
         case 3: return "Azul";
         case 4: return "Blanco";
+        case 6: return "Pan";
+        case 7: return "Tilt";
         default: return "Canal " + String (k + 1);
     }
 }

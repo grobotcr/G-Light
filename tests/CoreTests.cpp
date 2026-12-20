@@ -406,9 +406,110 @@ static void layerTests()
     CHECK (hsv (0) == 0xff0000 && hsv (1.0 / 3) == 0x00ff00);
 }
 
+static void liveTests()
+{
+    Show show;
+    show.add ("P", "DRGB", 0, 1, 4);
+    show.sel = { 0, 1, 2, 3 };
+    show.edit (0xff0000, 255);
+    show.record ("Roja", "#ff0000");
+    show.edit (0x0000ff, 255);
+    show.record ("Azul", "#0000ff");
+    show.edit (0x00ff00, 255);
+    show.record ("Verde", "#00ff00");
+    for (int i = 0; i < 3; ++i) show.setCueTiming (i, 1, 0);
+    double T = Show::clockMs();
+
+    // Siguiente / anterior
+    show.go (0); show.next(); CHECK (show.active == 1);
+    show.next(); show.next(); CHECK (show.active == 0);
+    show.prev(); CHECK (show.active == 2);
+
+    // Grupos: nivel, solo, flash, estrobo
+    show.go (0); show.tick (T); show.tick (T + 10);
+    Group g; g.name = "Frente"; g.fixtures = { 0, 1 };
+    show.addGroup (g);
+    show.live (0).level = 50;
+    show.tick (T + 20);
+    auto f = show.snapshot();
+    CHECK (f[0][0] == 128 && f[2][0] == 255);
+    show.live (0).level = 100; show.live (0).solo = true;
+    show.tick (T + 30); f = show.snapshot();
+    CHECK (f[0][0] == 255 && f[2][0] == 0);
+    show.live (0).solo = false;
+    show.setCueLive (0, 40, 100);
+    show.tick (T + 40); f = show.snapshot();
+    CHECK (f[3][0] == 102);
+    show.setCueLive (0, 100, 100);
+
+    // Repeticiones y saltar a: 1 vuelta de Roja (1 pulso a 120 BPM = 500 ms) y luego Verde
+    show.bpm = 120;
+    show.setPlayback (0, 0, 0, 1, 2);
+    show.go (0); show.tick (T + 100); show.tick (T + 400);
+    CHECK (show.active == 0);
+    show.tick (T + 700);
+    CHECK (show.active == 2);
+    show.setPlayback (0, 0, 0, 0, -1);
+
+    // Fundido de entrada de 1 s
+    show.setPlayback (1, 1000, 0, 0, -1);
+    show.go (0); show.tick (T + 800); show.tick (T + 810);
+    show.go (1);
+    show.xfAt = T + 1000;
+    show.tick (T + 1500); f = show.snapshot();
+    CHECK (f[0][1] > 100 && f[0][1] < 160 && f[0][3] > 100 && f[0][3] < 160);
+    show.tick (T + 2100); f = show.snapshot();
+    CHECK (f[0][3] == 255 && f[0][1] == 0);
+
+    // Pausa: los pasos no avanzan
+    show.togglePause(); CHECK (show.paused); show.togglePause();
+
+    // A ciegas: la salida queda fija
+    auto before = show.output()[0][1];
+    show.setBlind (true);
+    show.sel = { 0 };
+    show.edit (0xffffff, 255);
+    show.tick (T + 2200);
+    CHECK (show.output()[0][1] == before);
+    show.setBlind (false);
+
+    // Curva de intensidad y pistas del show
+    Timeline tl; tl.name = "S";
+    tl.blocks = { { 0, 0, 10000, 0 }, { 2, 0, 10000, 1 } };
+    tl.curve = { { 0, 100 }, { 10000, 0 } };
+    CHECK (tl.curveAt (5000) == 50 && tl.blockAt (100) == 0);
+    show.shows = { tl };
+    show.cues[2].mask = { 3 };
+    show.play (0);
+    show.tick (show.showStart + 5000);
+    CHECK (show.active == 0 && show.layerOn (2));
+    f = show.snapshot();
+    CHECK (f[3][2] > 0 && f[0][0] <= 128);
+    show.stopShow();
+    show.tick (Show::clockMs() + 5000);
+    CHECK (show.layers.empty());
+
+    // Pan/Tilt
+    CHECK (refineLetters ("XXXDRGB", { "Pan", "Pan fine", "Tilt", "Dimmer", "R", "G", "B" }) == "PXTDRGB");
+    Show mh;
+    mh.add ("Cabeza", "PTD", 0, 1, 1, { "Pan", "Tilt", "Dimmer" });
+    CHECK (mh.rig[0].def (0) == 128 && mh.rig[0].def (1) == 128);
+    Effect c; c.kind = juce::String::fromUTF8 ("Círculo"); c.beats = 1; c.size = 100; c.fixtures = { 0 };
+    Frame fr = rest (mh.rig);
+    applyEffect (c, mh.rig, fr, 0.25);
+    CHECK (fr[0][0] == 188 && fr[0][1] == 128);
+
+    // Guardado
+    show.favorites.add ("#ff8800");
+    auto back = fromJson (juce::JSON::parse (juce::JSON::toString (toJson (show.project()))));
+    CHECK (back.groups.size() == 1 && back.groups[0].fixtures.size() == 2 && back.favorites[0] == "#ff8800");
+    CHECK (back.shows[0].blocks[1].track == 1 && back.shows[0].curve.size() == 2 && back.cues[1].inMs == 1000);
+}
+
 int main()
 {
     layerTests();
+    liveTests();
     midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests(); libraryTests(); songTests();
     std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
     return failed ? 1 : 0;

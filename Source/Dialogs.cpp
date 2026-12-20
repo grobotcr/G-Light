@@ -89,6 +89,22 @@ Font Theme::getTextButtonFont (TextButton&, int h) { return ui::font (jmin (14.0
 void Theme::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float,
                               Slider::SliderStyle style, Slider& s)
 {
+    if (style == Slider::LinearVertical)
+    {
+        // Fader de consola: riel, nivel y tapa
+        auto cx = (float) x + w * 0.5f;
+        Rectangle<float> track (cx - 3, (float) y, 6, (float) h);
+        g.setColour (findColour (Slider::backgroundColourId));
+        g.fillRoundedRectangle (track, 3);
+        g.setColour (s.findColour (Slider::trackColourId));
+        g.fillRoundedRectangle (track.withTop (pos), 3);
+        Rectangle<float> cap (cx - 17, pos - 9, 34, 18);
+        g.setColour (Colour (0xff3a3d44));
+        g.fillRoundedRectangle (cap, 4);
+        g.setColour (ui::text);
+        g.fillRect (cap.reduced (5, 8));
+        return;
+    }
     if (style != Slider::LinearHorizontal) return LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, 0, 0, style, s);
     auto cy = (float) y + h * 0.5f;
     Rectangle<float> track ((float) x, cy - 3, (float) w, 6);

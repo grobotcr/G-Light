@@ -1,6 +1,7 @@
 // Estado en vivo del show. El hilo de salida y la interfaz lo comparten bajo un candado.
 #pragma once
 #include "Core.h"
+#include <atomic>
 
 namespace gl
 {
@@ -19,7 +20,7 @@ public:
     Frame out;                 // lo que sale: principal + capas + efectos
 
     // Capas: escenas que se suman encima de la principal
-    struct LayerRun { int cue = -1; double start = 0; Frame origin; double releaseAt = -1, releaseFrom = 1; };
+    struct LayerRun { int cue = -1; double start = 0; Frame origin; double releaseAt = -1, releaseFrom = 1; bool fromShow = false; };
     std::vector<LayerRun> layers;
     bool layerOn (int cue) const;
     void toggleLayer (int cue);
@@ -40,6 +41,40 @@ public:
     int active = -1;
     double start = 0, bpm = 105, master = 100;
     bool black = false;
+
+    // Reproducción de la escena principal
+    double elapsed = 0, lastTick = -1;
+    bool paused = false;
+    Frame xfFrom; double xfAt = -1, xfMs = 0;    // fundido de entrada / salida en curso
+    int deckPage = -1;                          // página visible (-1 = todas) para Anterior/Siguiente
+    void next();
+    void prev();
+    void togglePause();
+    void fadeOutMain();
+    void setPlayback (int cue, double inMs, double outMs, int repeat, int then);
+    void setCueLive (int cue, double level, double speed);
+
+    // Grupos de luces y mezclador en vivo
+    std::vector<Group> groups;
+    struct GroupLive { double level = 100; bool flash = false, strobe = false, solo = false; };
+    std::vector<GroupLive> groupLive;
+    void addGroup (const Group&);
+    void updateGroup (int i, const Group&);
+    void deleteGroup (int i);
+    GroupLive& live (int i);
+
+    juce::StringArray favorites;   // colores favoritos
+
+    // A ciegas: la salida queda fija mientras se edita
+    bool blind = false;
+    Frame blindFrame;
+    double blindOffAt = -1;
+    void setBlind (bool);
+
+    // Sonido a luz (nivel 0–1 que llega de la entrada de audio)
+    std::atomic<float> soundLevel { 0 };
+    bool soundToLight = false;
+    double soundDepth = 70;
 
     // Show Manager
     int playing = -1, playBlock = -1;
@@ -78,6 +113,7 @@ public:
     int nextFree (int u, int length) const;   // primera dirección con espacio, o -1
     void removeSelected();
     void manual();
+    void setPanTilt (int pan, int tilt);   // a las luces seleccionadas que tengan P/T
     void edit (juce::uint32 rgb, double dim);
     void setChannel (int fixture, int channel, int value);
     void go (int i, bool fromShow = false);
