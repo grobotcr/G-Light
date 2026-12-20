@@ -100,7 +100,11 @@ jobs:
     steps:
       - name: Herramientas
         run: |
-          apt-get update
+          # Debian 11 ya pasó al archivo histórico
+          echo 'deb http://archive.debian.org/debian bullseye main' > /etc/apt/sources.list
+          echo 'deb http://archive.debian.org/debian-security bullseye-security main' >> /etc/apt/sources.list
+          rm -f /etc/apt/sources.list.d/*
+          apt-get -o Acquire::Check-Valid-Until=false update
           apt-get install -y --no-install-recommends git ca-certificates g++ make ninja-build python3-pip pkg-config dpkg-dev \
             libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev \
             libxcursor-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev
