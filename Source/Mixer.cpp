@@ -97,7 +97,7 @@ MixerPage::MixerPage (Show& s) : show (s)
     cap (capPlay, u8 ("REPRODUCCIÓN"));
     cap (capScene, "ESCENA ACTIVA");
     cap (capGroups, "GRUPOS");
-    cap (capAudio, "AUDIO EN VIVO");
+    cap (capAudio, u8 ("AUDIO EN VIVO · MICRÓFONO O CONSOLA"));
     sceneName.setFont (ui::font (15, true));
     sceneName.setColour (Label::textColourId, ui::text);
     sceneName.setJustificationType (Justification::centred);
@@ -105,11 +105,15 @@ MixerPage::MixerPage (Show& s) : show (s)
     help.setFont (ui::font (12));
     help.setColour (Label::textColourId, ui::dim);
     help.setText (u8 ("Tocá el nombre de un grupo para seleccionar sus luces; clic derecho para renombrarlo, cambiar sus luces o borrarlo. "
-                      "Flash funciona mientras lo mantenés apretado. A ciegas: la salida queda fija mientras preparás escenas; al apagarlo vuelve con fundido."),
+                      "Flash funciona mientras lo mantenés apretado. Congelar salida: las luces del templo se quedan como están mientras probás o preparás escenas en pantalla; al soltarlo vuelven con fundido. Seguir el ritmo y Luces al volumen escuchan el micrófono o la consola en vivo; para una canción guardada usá «♪ Show desde una canción»."),
                   dontSendNotification);
     addAndMakeVisible (help);
 
-    for (auto* b : { &bPrev, &bPause, &bNext, &bRelease, &bBlind, &bAudio, &bAdd, &bFollow, &bSound }) addAndMakeVisible (b);
+    for (auto* b : { &bPrev, &bPause, &bNext, &bRelease, &bBlind, &bAudio, &bAdd, &bFollow, &bSound, &bSong }) addAndMakeVisible (b);
+    bSong.onClick = [this] { if (onSong) onSong(); };
+    bSong.setColour (TextButton::textColourOffId, ui::lime);
+    bSong.setTooltip (u8 ("Elegí un MP3/WAV de tu computadora: G-Light detecta el tempo y las partes y arma las escenas y el show"));
+    bBlind.setTooltip (u8 ("Las luces se quedan fijas mientras preparás; al apagarlo vuelven con fundido"));
     for (auto* b : { &bPause, &bBlind, &bFollow, &bSound }) b->setClickingTogglesState (true);
     bBlind.setColour (TextButton::buttonOnColourId, ui::red.darker (0.3f));
     bPause.setColour (TextButton::buttonOnColourId, ui::amber.darker (0.4f));
@@ -240,15 +244,17 @@ void MixerPage::resized()
         }
         row.removeFromLeft (14);
         bRelease.setBounds (row.removeFromLeft (190)); row.removeFromLeft (6);
-        bBlind.setBounds (row.removeFromLeft (110));
+        bBlind.setBounds (row.removeFromLeft (150));
+        row.removeFromLeft (14);
+        bSong.setBounds (row.removeFromLeft (jmin (300, row.getWidth())));
     }
     r.removeFromTop (14);
     capAudio.setBounds (r.removeFromTop (20));
     {
         auto row = r.removeFromTop (34);
         bAudio.setBounds (row.removeFromLeft (170)); row.removeFromLeft (6);
-        bFollow.setBounds (row.removeFromLeft (150)); row.removeFromLeft (6);
-        bSound.setBounds (row.removeFromLeft (130)); row.removeFromLeft (10);
+        bFollow.setBounds (row.removeFromLeft (140)); row.removeFromLeft (6);
+        bSound.setBounds (row.removeFromLeft (140)); row.removeFromLeft (10);
         depthLabel.setBounds (row.removeFromLeft (84));
         depth.setBounds (row.removeFromLeft (200)); row.removeFromLeft (16);
         meterArea = row.removeFromLeft (jmin (260, row.getWidth())).withSizeKeepingCentre (jmin (260, row.getWidth()), 10).translated (0, -6);

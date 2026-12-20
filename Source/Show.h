@@ -113,7 +113,8 @@ public:
     int nextFree (int u, int length) const;   // primera dirección con espacio, o -1
     void removeSelected();
     void manual();
-    void setPanTilt (int pan, int tilt);   // a las luces seleccionadas que tengan P/T
+    void setPanTilt (int pan, int tilt);
+    void setCueLook (int i, const Cue& look);   // cambia colores y pasos, conserva nombre, página y opciones   // a las luces seleccionadas que tengan P/T
     void edit (juce::uint32 rgb, double dim);
     void setChannel (int fixture, int channel, int value);
     void go (int i, bool fromShow = false);

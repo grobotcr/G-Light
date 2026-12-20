@@ -91,6 +91,8 @@ public:
     int index = -1, selected = -1;
     double pxPerMs = 0.04;
     std::function<void()> onSelect, onChange;
+    std::function<void (int)> onBlockMenu;   // clic derecho en un bloque
+    void mouseMove (const juce::MouseEvent&) override;
     std::function<const std::vector<float>* (const juce::String&)> peaksFor;
     int widthFor() const;
 private:
@@ -122,12 +124,15 @@ public:
     void reloadLists();
     std::function<void()> onChange, onSong, onStop;
     std::function<void (int)> onPlay;
+    std::function<void (int, int)> onBlockMenu;   // show, bloque
     std::function<const std::vector<float>* (const juce::String&)> peaksFor;
 private:
     void selectionChanged();
     Timeline* current();
     Show& show;
+public:
     TimelineView timeline;
+private:
     juce::Viewport view;
     juce::ComboBox shows, cueSel;
     juce::TextButton bNew { "Nuevo show" }, bRename { "Renombrar" }, bDelete { "Eliminar show" }, bPlay { juce::String::fromUTF8 ("▶ Reproducir") },

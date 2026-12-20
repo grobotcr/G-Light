@@ -253,7 +253,7 @@ void MonitorPage::refresh (int count)
     }
     else
         for (int i = 0; i < names.size(); ++i) universe.changeItemText (i + 1, names[i]);
-    info.setText (u8 ("Salida real de los 512 canales (después de master, blackout, Simple Desk y entrada). La franja de color marca a qué luz pertenece cada canal. Pasá el mouse para ver el detalle."),
+    info.setText (u8 ("Salida real de los 512 canales (después de master, blackout, Canales y entrada). La franja de color marca a qué luz pertenece cada canal. Pasá el mouse para ver el detalle."),
                   dontSendNotification);
     grid.repaint();
 }
@@ -384,6 +384,13 @@ void TimelineView::paint (Graphics& g)
         g.setColour (ui::text.withAlpha (0.7f));
         g.setFont (ui::font (11));
         g.drawText (String (b.length / 1000.0, 1) + " s", r.reduced (8, 6).toNearestInt(), Justification::bottomLeft);
+        // Asa para alargar o achicar
+        if (r.getWidth() > 24)
+        {
+            g.setColour (Colours::white.withAlpha (0.35f));
+            float gx = r.getRight() - 6;
+            for (float dy : { -6.0f, 0.0f, 6.0f }) g.fillEllipse (gx - 1.5f, r.getCentreY() + dy - 1.5f, 3, 3);
+        }
     }
     // Curva de intensidad
     {
@@ -454,7 +461,15 @@ void TimelineView::mouseDown (const MouseEvent& e)
             auto r = rect (tl.blocks[(size_t) i]);
             if (! r.contains (e.position)) continue;
             selected = i;
-            mode = e.position.x > r.getRight() - 10 ? resize : move;
+            if (e.mods.isPopupMenu())
+            {
+                mode = none;
+                if (onSelect) onSelect();
+                repaint();
+                if (onBlockMenu) onBlockMenu (i);
+                return;
+            }
+            mode = e.position.x > r.getRight() - 12 ? resize : move;
             grabStart = tl.blocks[(size_t) i].start;
             grabLength = tl.blocks[(size_t) i].length;
             grabX = e.position.x;
@@ -463,6 +478,19 @@ void TimelineView::mouseDown (const MouseEvent& e)
     }
     if (onSelect) onSelect();
     repaint();
+}
+
+void TimelineView::mouseMove (const MouseEvent& e)
+{
+    MouseCursor c = MouseCursor::NormalCursor;
+    const ScopedLock sl (show.lock);
+    if (index >= 0 && index < (int) show.shows.size())
+        for (auto& b : show.shows[(size_t) index].blocks)
+        {
+            auto r = rect (b);
+            if (r.contains (e.position)) { c = e.position.x > r.getRight() - 12 ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor; break; }
+        }
+    setMouseCursor (c);
 }
 
 void TimelineView::mouseDrag (const MouseEvent& e)
@@ -545,7 +573,7 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
     time.setJustificationType (Justification::centredRight);
     styleLabel (blockLabel, 13, ui::text);
     styleLabel (help, 12.5f, ui::dim);
-    help.setText (u8 ("«♪ Show desde canción» arma todo solo a partir de un audio. Arrastrá un bloque para moverlo (también a otra pista) y su borde derecho para cambiar la duración. Doble clic: vista previa. "
+    help.setText (u8 ("«♪ Show desde canción» arma todo solo a partir de un audio. Arrastrá un bloque para moverlo (también a otra pista); arrastrá su borde derecho (⋮) para alargarlo o achicarlo. Clic derecho: editar, cambiar o rehacer el bloque. Doble clic: vista previa. "
                       "Las pistas CAPA suman escenas encima de la principal. En INTENSIDAD, clic agrega un punto y doble clic lo borra."), dontSendNotification);
     bPlay.setColour (TextButton::textColourOffId, ui::lime);
     bLoop.setClickingTogglesState (true);
@@ -656,6 +684,7 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
     bZoomOut.onClick = [this] { timeline.pxPerMs = jmax (0.004, timeline.pxPerMs / 1.5); resized(); };
     timeline.onSelect = [this] { selectionChanged(); };
     timeline.onChange = [this] { if (onChange) onChange(); };
+    timeline.onBlockMenu = [this] (int b) { if (onBlockMenu) onBlockMenu (timeline.index, b); };
     reloadLists();
 }
 
@@ -770,7 +799,7 @@ IOPage::IOPage()
     oscPortLabel.setText ("Puerto UDP", dontSendNotification);
     oscNote.setText (String::fromUTF8 ("Direcciones: /glight/cue/N · /glight/next · /glight/prev · /glight/pause · /glight/stop · /glight/blackout · /glight/release · "
                                         "/glight/fx/N · /glight/master 0–1 · /glight/group/N 0–1 · /glight/group/N/flash 1|0 · /glight/blind 1|0 · /glight/tap. "
-                                        "También podés asignar cualquier dirección con Aprender MIDI."), dontSendNotification);
+                                        "También podés asignar cualquier dirección en «MIDI, teclas y OSC» (Escenas)."), dontSendNotification);
     for (auto* l : { &oscPortLabel, &oscNote }) { l->setFont (ui::font (12.5f)); l->setColour (Label::textColourId, ui::dim); content.addAndMakeVisible (l); }
     oscNote.setJustificationType (Justification::topLeft);
     for (auto* c : std::initializer_list<Component*> { &oscOn, &oscPort, &applyOsc }) content.addAndMakeVisible (c);

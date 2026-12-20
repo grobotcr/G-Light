@@ -664,6 +664,19 @@ void Show::setChannel (int i, int j, int v)
     notify();
 }
 
+void Show::setCueLook (int i, const Cue& look)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) cues.size() || look.frames.empty()) return;
+        auto& c = cues[(size_t) i];
+        c.frames = look.frames; c.beats = look.beats; c.fade = look.fade; c.color = look.color;
+        c.fadeMs.reset(); c.times.clear(); c.fades.clear(); c.end = 0;
+        if (active == i) { origin = now; start = clockMs(); elapsed = 0; }
+    }
+    notify();
+}
+
 void Show::setPanTilt (int pan, int tilt)
 {
     {
@@ -805,6 +818,8 @@ void Show::duplicateCue (int i)
         if (active > i) ++active;
         for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = shift (b.cue);
         for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = shift (t.cue);
+        for (auto& L : layers) L.cue = shift (L.cue);
+        for (auto& c : cues) if (c.then >= 0) c.then = shift (c.then);
     }
     notify();
 }

@@ -179,27 +179,62 @@ SongAnalysis analyzeSong (const juce::File& file)
     return analyzeSamples (mono.data(), n, reader->sampleRate);
 }
 
+namespace
+{
+struct Look { const char* palette; const char* kind; double level, beats, fade; };
+const Look looks[3][5] = {
+    { { "Templo", "Respirar", 0.45, 8, 0.95 }, { u8"Orquídea", "Fijo", 0.4, 8, 0.9 }, { "Polar", "Respirar", 0.5, 8, 0.95 },
+      { "Bosque", "Fijo", 0.4, 8, 0.9 }, { u8"Adoración", "Respirar", 0.45, 8, 0.95 } },
+    { { u8"Adoración", "Ola", 0.75, 4, 0.85 }, { "Polar", "Ola", 0.7, 4, 0.85 }, { "Bosque", "Ola", 0.7, 4, 0.85 },
+      { u8"Orquídea", "Barrido", 0.75, 2, 0.7 }, { "Templo", "Ola", 0.8, 4, 0.85 } },
+    { { "Fuego", "Ola", 1.0, 1, 0.5 }, { u8"Adoración", "Barrido", 1.0, 1, 0.35 }, { "Polar", "Ola", 1.0, 2, 0.5 },
+      { "Navidad", "Ola", 1.0, 1, 0.5 }, { u8"Orquídea", "Barrido", 1.0, 1, 0.35 } },
+};
+const char* levelNames[3] = { "suave", "media", "fuerte" };
+}
+
+int songLookCount() { return 5; }
+
+Cue songLookCue (int level, int variant, const String& name, const Rig& rig)
+{
+    level = juce::jlimit (0, 2, level);
+    auto& look = looks[level][((variant % 5) + 5) % 5];
+    auto pal = palettes().count (String::fromUTF8 (look.palette)) ? palettes().at (String::fromUTF8 (look.palette)) : palettes().begin()->second;
+    std::vector<int> all;
+    for (int i = 0; i < (int) rig.size(); ++i) all.push_back (i);
+    return pattern (name, pal, look.level * 255, look.beats, look.fade, look.kind, rig, all, rest (rig));
+}
+
+int songLevelOf (const String& n)
+{
+    for (int l = 2; l >= 0; --l) if (n.endsWithIgnoreCase (levelNames[l]) || n.containsIgnoreCase (String (" ") + levelNames[l])) return l;
+    return -1;
+}
+
+int songVariantOf (const Cue& q, int level)
+{
+    level = juce::jlimit (0, 2, level);
+    for (int v = 0; v < 5; ++v)
+    {
+        auto& look = looks[level][v];
+        auto it = palettes().find (String::fromUTF8 (look.palette));
+        if (it != palettes().end() && q.color.equalsIgnoreCase (it->second[0]) && std::abs (q.beats - look.beats) < 0.01) return v;
+    }
+    return -1;
+}
+
 GeneratedShow buildSongShow (const SongAnalysis& a, const Rig& rig, const String& title, int page)
 {
     GeneratedShow g;
-    std::vector<int> all;
-    for (int i = 0; i < (int) rig.size(); ++i) all.push_back (i);
     Frame base = rest (rig);
-    struct Look { const char* palette; const char* kind; double level, beats, fade; const char* label; };
-    const Look looks[3][3] = {
-        { { "Templo", "Respirar", 0.45, 8, 0.95, "suave" }, { u8"Orquídea", "Fijo", 0.4, 8, 0.9, "suave" }, { "Polar", "Respirar", 0.5, 8, 0.95, "suave" } },
-        { { u8"Adoración", "Ola", 0.75, 4, 0.85, "media" }, { "Polar", "Ola", 0.7, 4, 0.85, "media" }, { "Bosque", "Ola", 0.7, 4, 0.85, "media" } },
-        { { "Fuego", "Ola", 1.0, 1, 0.5, "fuerte" }, { u8"Adoración", "Barrido", 1.0, 1, 0.35, "fuerte" }, { "Polar", "Ola", 1.0, 2, 0.5, "fuerte" } },
-    };
     int used[3] = { 0, 0, 0 };
     double bar = a.barSeconds() * 1000;
     for (size_t s = 0; s < a.sections.size(); ++s)
     {
         auto& sec = a.sections[s];
-        auto& look = looks[sec.level][used[sec.level]++ % 3];
-        auto pal = palettes().count (String::fromUTF8 (look.palette)) ? palettes().at (String::fromUTF8 (look.palette)) : palettes().begin()->second;
-        auto name = title + String::fromUTF8 (" · ") + String ((int) s + 1).paddedLeft ('0', 2) + " " + String::fromUTF8 (look.label);
-        auto q = pattern (name, pal, look.level * 255, look.beats, look.fade, look.kind, rig, all, base);
+        int lv = juce::jlimit (0, 2, sec.level);
+        auto name = title + String::fromUTF8 (" · ") + String ((int) s + 1).paddedLeft ('0', 2) + " " + levelNames[lv];
+        auto q = songLookCue (lv, used[lv]++ % 3, name, rig);
         q.page = page;
         g.cues.push_back (q);
         Block b;

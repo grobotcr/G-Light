@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS mínimo")
-project(GLight VERSION 1.6.0 LANGUAGES C CXX)
+project(GLight VERSION 1.7.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -33,7 +33,7 @@ juce_add_gui_app(GLight
   BUNDLE_ID "com.grobotcr.glight"
   ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png"
   ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/G-Light.png")
-target_sources(GLight PRIVATE ${GLIGHT_CORE} Source/Main.cpp Source/MainComponent.cpp Source/Dialogs.cpp Source/Pages.cpp Source/PatchPage.cpp Source/CustomFixture.cpp Source/Mixer.cpp Source/Sound.cpp)
+target_sources(GLight PRIVATE ${GLIGHT_CORE} Source/Main.cpp Source/MainComponent.cpp Source/Dialogs.cpp Source/Pages.cpp Source/PatchPage.cpp Source/CustomFixture.cpp Source/Mixer.cpp Source/Sound.cpp Source/Controls.cpp)
 target_compile_definitions(GLight PRIVATE
   JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0

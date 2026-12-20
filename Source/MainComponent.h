@@ -323,6 +323,10 @@ private:
     void addGroup();
     void selectGroup (int i);
     void playbackDialog (int i);
+    void controlWindow (std::optional<Target> start);
+    void blockMenu (int show, int block);
+    int pageShowIndex() const;
+    juce::TextButton bPageShow;
     void setGroupFlash (int g, bool on);
     int stepTarget = -1, lastLive = -1;
     void effectDialog (int i);

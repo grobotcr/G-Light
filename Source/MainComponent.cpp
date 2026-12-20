@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Controls.h"
 #include <BinaryData.h>
 
 namespace gl
@@ -602,8 +603,8 @@ MainComponent::MainComponent()
     for (auto* b : { &bNew, &bOpen, &bSave, &bWizard, &bAll, &bNone, &bRemove, &bTap,
                      &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &bBlack, &bStop })
         addAndMakeVisible (b);
-    for (auto [name, tabIndex] : { std::pair<const char*, int> { "Escenario", 0 }, { "Mezclador", 5 }, { "Desk", 1 }, { "Shows", 2 },
-                                   { "Patch", 3 }, { "Entradas/Salidas", 4 } })
+    for (auto [name, tabIndex] : { std::pair<const char*, int> { "Escenas", 0 }, { "En vivo", 5 }, { "Canales", 1 }, { "Shows", 2 },
+                                   { "Luminarias", 3 }, { "Conexiones", 4 } })
     {
         auto* t = tabs.add (new TextButton (name));
         t->setClickingTogglesState (false);
@@ -742,7 +743,7 @@ MainComponent::MainComponent()
     };
     bWizard.onClick = [this] { wizardDialog(); };
     stageComps = { &listCap, &inspectorCap, &deckCap, &title, &song, &hint, &hex, &intensityLabel, &bAll, &bNone, &bRemove, &fixtures,
-                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView, &pageTabs, &bStep, &bOn, &bOff, &fxBar, &favBar };
+                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bDelete, &deckView, &pageTabs, &bStep, &bOn, &bOff, &fxBar, &favBar };
     deskPage.onRecord = [this] { recordDesk(); };
     showPage.onChange = [this] { dirty = true; };
     showPage.onPlay = [this] (int i) { playShow (i); };
@@ -775,8 +776,20 @@ MainComponent::MainComponent()
     bRecord.onClick = [this] { recordScene(); };
     bListen.onClick = [this] { captureArtNet(); };
     bExport.onClick = [this] { exportScene(); };
-    bLearn.onClick = [this] { learnDialog(); };
-    bRoutes.onClick = [this] { routesDialog(); };
+    bLearn.setButtonText (u8 ("MIDI, teclas y OSC"));
+    bLearn.onClick = [this] { controlWindow ({}); };
+    addChildComponent (bPageShow);
+    bPageShow.setColour (TextButton::textColourOffId, ui::lime);
+    bPageShow.onClick = [this] {
+        int i = pageShowIndex();
+        if (i < 0) return;
+        bool on;
+        { const ScopedLock sl (show.lock); on = show.playing == i; }
+        if (on) stopShowPlayback(); else playShow (i);
+        refreshDeck();
+    };
+    showPage.onBlockMenu = [this] (int si, int b) { blockMenu (si, b); };
+    mixerPage.onSong = [this] { songToShow(); };
     bDelete.onClick = [this] { deleteScene(); };
     bBlack.onClick = [this] { toggleBlackout(); };
     bStop.onClick = [this] { show.stop(); refreshDeck(); edited(); };
@@ -838,12 +851,12 @@ MainComponent::MainComponent()
     if (settings().getBoolValue ("web", false)) applyWeb (true, settings().getIntValue ("webPort", 8080), settings().getValue ("webPin"));
     web.onAction = [this] { dirty = true; };
     if (! routingFromVar (JSON::parse (settings().getValue ("io"))).empty())
-        log (u8 ("Salidas DMX apagadas · activalas en Entradas/Salidas"));
+        log (u8 ("Salidas DMX apagadas · activalas en Conexiones"));
     else
         for (auto& d : findUsbInterfaces())
             if (looksDmx (d.key))
             {
-                log (u8 ("Interfaz detectada: ") + d.label + u8 (" · Entradas/Salidas > Aplicar salidas"));
+                log (u8 ("Interfaz detectada: ") + d.label + u8 (" · Conexiones > Aplicar salidas"));
                 break;
             }
 
@@ -923,6 +936,7 @@ void MainComponent::setPage (int p)
     page = jlimit (0, 5, p);
     for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState ((int) tabs[i]->getProperties()["page"] == page, dontSendNotification);
     mixerPage.setVisible (page == 5);
+    bPageShow.setVisible (page == 0 && pageShowIndex() >= 0);
     if (page == 5) mixerPage.rebuild();
     for (auto* c : stageComps) c->setVisible (page == 0);
     deskPage.setVisible (page == 1);
@@ -981,8 +995,10 @@ void MainComponent::resized()
     r.removeFromBottom (10);
     auto deckRow = deckArea.removeFromTop (34);
     deckCap.setBounds (deckRow.removeFromLeft (150));
-    for (auto* b : { &bDelete, &bRoutes, &bLearn, &bExport, &bListen, &bStep })
+    bRoutes.setVisible (false);
+    for (auto* b : { &bDelete, &bLearn, &bExport, &bListen, &bStep, &bPageShow })
     {
+        if (! b->isVisible()) continue;
         b->setBounds (deckRow.removeFromRight (b->getBestWidthForHeight (30) + 16).reduced (0, 2));
         deckRow.removeFromRight (6);
     }
@@ -1050,6 +1066,8 @@ void MainComponent::layoutRemote()
     }
 }
 
+static String targetName (const Show& show, const std::vector<QlcWidget>& widgets, const Target& t);
+
 void MainComponent::refreshDeck()
 {
     if (pageTabs.page >= show.pages.size()) pageTabs.page = -1;
@@ -1062,6 +1080,182 @@ void MainComponent::refreshDeck()
     lastActive = show.active;
     lastCueCount = show.cues.size();
     title.setText (show.active >= 0 && show.active < (int) show.cues.size() ? show.cues[(size_t) show.active].name : String ("Manual"), dontSendNotification);
+    int si = pageShowIndex();
+    bool wasVisible = bPageShow.isVisible();
+    auto oldText = bPageShow.getButtonText();
+    if (si >= 0)
+    {
+        bool on;
+        { const ScopedLock sl (show.lock); on = show.playing == si; }
+        bPageShow.setButtonText (on ? u8 ("■ Detener show") : u8 ("▶ Show completo") + (show.shows[(size_t) si].audio.isNotEmpty() ? u8 (" con audio") : String()));
+        bPageShow.setTooltip (u8 ("Reproduce el show «") + show.shows[(size_t) si].name + u8 ("» de esta página. Se puede asignar a MIDI en «MIDI, teclas y OSC»."));
+    }
+    bPageShow.setVisible (si >= 0 && page == 0);
+    if (wasVisible != bPageShow.isVisible() || oldText != bPageShow.getButtonText())
+        MessageManager::callAsync ([safe = Component::SafePointer<MainComponent> (this)] { if (safe) safe->resized(); });
+}
+
+int MainComponent::pageShowIndex() const
+{
+    if (pageTabs.page < 0 || pageTabs.page >= show.pages.size()) return -1;
+    auto name = show.pages[pageTabs.page];
+    for (int i = 0; i < (int) show.shows.size(); ++i) if (show.shows[(size_t) i].name == name) return i;
+    return -1;
+}
+
+void MainComponent::controlWindow (std::optional<Target> start)
+{
+    std::vector<ControlWindow::Entry> e;
+    auto head = [&e] (const String& t) { e.push_back ({ true, t, {} }); };
+    auto add = [&e, this] (const Target& t) { e.push_back ({ false, targetName (show, widgets, t), t }); };
+    head ("ESCENAS");
+    for (int i = 0; i < (int) show.cues.size(); ++i)
+        e.push_back ({ false, String (i + 1).paddedLeft ('0', 2) + "  " + show.cues[(size_t) i].name
+                                  + (show.cues[(size_t) i].page < show.pages.size() ? u8 ("   · ") + show.pages[show.cues[(size_t) i].page] : String()),
+                       { i, {} } });
+    head ("GENERAL");
+    for (auto a : { "next", "prev", "pause", "stop", "bo", "master", "tap", "release", "blind" }) add ({ -1, a });
+    if (! show.shows.empty()) { head ("SHOWS"); for (int i = 0; i < (int) show.shows.size(); ++i) add ({ -1, "show:" + String (i) }); }
+    if (! show.effects.empty()) { head ("EFECTOS"); for (int i = 0; i < (int) show.effects.size(); ++i) add ({ -1, "fx:" + String (i) }); }
+    if (! show.groups.empty())
+    {
+        head ("GRUPOS");
+        for (int g = 0; g < (int) show.groups.size(); ++g)
+            for (auto w : { "level", "flash", "strobe", "solo" }) add ({ -1, "grp:" + String (g) + ":" + w });
+    }
+    if (! widgets.empty()) { head ("QLC+"); for (auto& w : widgets) add ({ -1, w.key }); }
+    auto* win = new ControlWindow (show, mapper, e, [this] { return signal.getText(); });
+    win->onChanged = [this] { dirty = true; deck.repaint(); };
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (win);
+    o.dialogTitle = u8 ("MIDI, teclas y OSC");
+    o.dialogBackgroundColour = ui::panel;
+    o.escapeKeyTriggersCloseButton = false;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.componentToCentreAround = this;
+    if (auto* w = o.launchAsync())
+    {
+        w->setResizeLimits (640, 420, 1600, 1400);
+        if (start) win->startWaiting (*start);
+    }
+}
+
+void MainComponent::blockMenu (int si, int bi)
+{
+    Block b; String cueName; int cue;
+    {
+        const ScopedLock sl (show.lock);
+        if (si < 0 || si >= (int) show.shows.size() || bi < 0 || bi >= (int) show.shows[(size_t) si].blocks.size()) return;
+        b = show.shows[(size_t) si].blocks[(size_t) bi];
+        cue = b.cue;
+        if (cue < 0 || cue >= (int) show.cues.size()) return;
+        cueName = show.cues[(size_t) cue].name;
+    }
+    PopupMenu m, other, as, track;
+    m.addSectionHeader (cueName);
+    m.addItem (1, u8 ("Editar esta escena (va a Escenas)"));
+    m.addItem (2, u8 ("Rehacer este bloque con otro estilo"));
+    as.addItem (30, "Suave"); as.addItem (31, "Media"); as.addItem (32, "Fuerte");
+    m.addSubMenu (u8 ("Rehacer como…"), as);
+    for (int k = 0; k < (int) show.cues.size() && k < 400; ++k)
+        other.addItem (1000 + k, String (k + 1).paddedLeft ('0', 2) + "  " + show.cues[(size_t) k].name, true, k == cue);
+    m.addSubMenu ("Cambiar por otra escena", other);
+    m.addSeparator();
+    m.addItem (3, u8 ("Duración…"));
+    const char* lanes[] = { "Principal", "Capa 1", "Capa 2", "Capa 3" };
+    for (int t = 0; t < 4; ++t) track.addItem (20 + t, lanes[t], true, b.track == t);
+    m.addSubMenu ("Mover a la pista", track);
+    m.addItem (4, "Duplicar bloque");
+    m.addItem (5, "Quitar bloque");
+    m.showMenuAsync (PopupMenu::Options(), [this, si, bi, cue] (int r) {
+        auto done = [this] { showPage.reloadLists(); showPage.timeline.repaint(); edited(); };
+        auto blockRef = [this, si, bi]() -> Block* {
+            if (si >= (int) show.shows.size() || bi >= (int) show.shows[(size_t) si].blocks.size()) return nullptr;
+            return &show.shows[(size_t) si].blocks[(size_t) bi];
+        };
+        if (r == 1)
+        {
+            setPage (0);
+            selectPage (show.cues[(size_t) cue].page);
+            stepTarget = cue;
+            show.go (cue);
+            refreshDeck();
+            info ("Editar escena", u8 ("La escena «") + show.cues[(size_t) cue].name
+                  + u8 ("» quedó activa. Cambiá colores o intensidad con las luces seleccionadas y después clic derecho en la escena > Actualizar con lo que se ve.\n"
+                        "Si querés más pasos, usá ＋ Paso. Para el ritmo, clic derecho > Tiempos."));
+        }
+        else if (r == 2 || (r >= 30 && r <= 32))
+        {
+            int target = cue;
+            {
+                // Si la escena se usa en otros bloques, este bloque recibe su propia copia
+                int uses = 0;
+                const ScopedLock sl (show.lock);
+                for (auto& tl : show.shows) for (auto& x : tl.blocks) if (x.cue == cue) ++uses;
+                if (uses > 1)
+                {
+                    show.duplicateCue (cue);
+                    target = cue + 1;
+                    if (auto* bp = blockRef()) bp->cue = target;
+                }
+            }
+            auto q = show.cues[(size_t) target];
+            int lv = r == 2 ? songLevelOf (q.name) : r - 30;
+            if (lv < 0) lv = 1;
+            int v = songVariantOf (q, lv);
+            int next = r == 2 ? (v < 0 ? Random::getSystemRandom().nextInt (songLookCount()) : (v + 1) % songLookCount())
+                              : Random::getSystemRandom().nextInt (songLookCount());
+            auto name = q.name;
+            if (r != 2)
+            {
+                static const char* lvl[] = { "suave", "media", "fuerte" };
+                int old = songLevelOf (name);
+                if (old >= 0) name = name.replace (lvl[old], lvl[lv]);
+                else name << " " << lvl[lv];
+                show.renameCue (target, name);
+            }
+            show.setCueLook (target, songLookCue (lv, next, name, show.rig));
+            refreshDeck(); done();
+            log (u8 ("Bloque rehecho: ") + name);
+        }
+        else if (r == 3)
+        {
+            auto* bp = blockRef();
+            if (bp == nullptr) return;
+            form (u8 ("Duración del bloque"), u8 ("También podés arrastrar el borde derecho del bloque (⋮)."),
+                  { { "len", "Segundos", String (bp->length / 1000.0, 2), {} } }, { "Guardar", "Cancelar" },
+                  [this, blockRef, done] (int rr, const Values& v) {
+                      double secs;
+                      if (rr != 1 || ! parseNum (v.at ("len"), secs, 0.25, 3600)) return;
+                      { const ScopedLock sl (show.lock); if (auto* bp = blockRef()) bp->length = secs * 1000; }
+                      done();
+                  });
+        }
+        else if (r >= 20 && r <= 23) { { const ScopedLock sl (show.lock); if (auto* bp = blockRef()) bp->track = r - 20; } done(); }
+        else if (r == 4)
+        {
+            const ScopedLock sl (show.lock);
+            if (auto* bp = blockRef())
+            {
+                auto copy = *bp;
+                copy.start = bp->end();
+                show.shows[(size_t) si].blocks.push_back (copy);
+            }
+            done();
+        }
+        else if (r == 5)
+        {
+            { const ScopedLock sl (show.lock); if (blockRef()) show.shows[(size_t) si].blocks.erase (show.shows[(size_t) si].blocks.begin() + bi); }
+            showPage.timeline.selected = -1;
+            done();
+        }
+        else if (r >= 1000)
+        {
+            { const ScopedLock sl (show.lock); if (auto* bp = blockRef()) bp->cue = r - 1000; }
+            done();
+        }
+    });
 }
 
 void MainComponent::rebuildChannels()
@@ -1308,7 +1502,7 @@ void MainComponent::fire (const Target& t)
     else if (t.action == "next") { show.next(); refreshDeck(); }
     else if (t.action == "prev") { show.prev(); refreshDeck(); }
     else if (t.action == "pause") show.togglePause();
-    else if (t.action == "blind") { bool b; { const ScopedLock sl (show.lock); b = show.blind; } show.setBlind (! b); log (! b ? u8 ("A ciegas: la salida quedó fija") : u8 ("Salida en vivo otra vez")); }
+    else if (t.action == "blind") { bool b; { const ScopedLock sl (show.lock); b = show.blind; } show.setBlind (! b); log (! b ? u8 ("Salida congelada: podés preparar sin que se vea") : u8 ("Salida en vivo otra vez")); }
     else if (t.action.startsWith ("grp:"))
     {
         int g = t.action.fromFirstOccurrenceOf (":", false, false).getIntValue();
@@ -1382,7 +1576,7 @@ void MainComponent::openPath (const File& file)
         if (ext == ".lightkeyproj" || file.isDirectory())
             return info ("Lightkey", u8 ("Lightkey guarda sus proyectos en un formato cerrado que no está documentado, así que no se puede leer directamente.\n\n"
                                          "Para traer tu trabajo: (1) exportá el patch como MVR si tu versión lo permite y abrilo aquí; "
-                                         "(2) para cada escena, enviá Art-Net desde Lightkey a esta PC y usá «Capturar Art-Net» en el Escenario."));
+                                         "(2) para cada escena, enviá Art-Net desde Lightkey a esta PC y usá «Capturar Art-Net» en Escenas."));
         if (ext == ".qxf") return importProfile (parseQxf (file.loadFileAsString()));
         juce::MemoryBlock bytes;
         file.loadFileAsData (bytes);
@@ -1649,7 +1843,7 @@ void MainComponent::requestPeaks (const String& path)
 
 void MainComponent::songToShow()
 {
-    if (show.rig.empty()) return info (u8 ("Show desde canción"), u8 ("Primero agregá luminarias en Patch y universos."));
+    if (show.rig.empty()) return info (u8 ("Show desde canción"), u8 ("Primero agregá luminarias en Luminarias."));
     chooser = std::make_unique<FileChooser> (u8 ("Elegí la canción"), File::getSpecialLocation (File::userMusicDirectory),
                                              "*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.aif;*.aiff;*.wma");
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
@@ -1778,7 +1972,7 @@ void MainComponent::selectGroup (int i)
 
 void MainComponent::addGroup()
 {
-    if (show.sel.empty()) return info ("Grupo", u8 ("Primero seleccioná luces en Escenario (o en la lista de la izquierda) y después creá el grupo."));
+    if (show.sel.empty()) return info ("Grupo", u8 ("Primero seleccioná luces en Escenas (o en la lista de la izquierda) y después creá el grupo."));
     form ("Nuevo grupo", String ((int) show.sel.size()) + u8 (" luces seleccionadas."),
           { { "name", "Nombre", "Grupo " + String ((int) show.groups.size() + 1), {} } },
           { "Crear", "Cancelar" },
@@ -2074,6 +2268,7 @@ void MainComponent::cueMenu (int i)
     m.addItem (8, u8 ("Quitar último paso"), show.cues[(size_t) i].frames.size() > 1 && ! show.cues[(size_t) i].timed());
     m.addItem (9, u8 ("Tiempos (velocidad y fundido)…"));
     m.addItem (13, u8 ("Reproducción: repetir, saltar a, fundidos…"));
+    m.addItem (14, u8 ("Asignar MIDI, tecla u OSC…"));
     m.addSeparator();
     m.addItem (10, u8 ("Usar como capa (encima de la escena principal)"), true, show.cues[(size_t) i].layer);
     m.addItem (11, u8 ("Capa: solo las luces seleccionadas"), show.cues[(size_t) i].layer && ! show.sel.empty());
@@ -2112,6 +2307,7 @@ void MainComponent::cueMenu (int i)
         }
         else if (r == 12) return layerDialog (i);
         else if (r == 13) return playbackDialog (i);
+        else if (r == 14) return controlWindow (Target { i, {} });
         else if (r >= 200 && r < 200 + show.pages.size()) show.setCuePage (i, r - 200);
         else if (r == 4) show.moveCue (i, i - 1);
         else if (r == 5) show.moveCue (i, i + 1);
@@ -2213,7 +2409,7 @@ static String targetName (const Show& show, const std::vector<QlcWidget>& widget
     if (t.action == "next") return "Escena siguiente";
     if (t.action == "prev") return "Escena anterior";
     if (t.action == "pause") return "Pausa";
-    if (t.action == "blind") return "A ciegas";
+    if (t.action == "blind") return "Congelar salida";
     if (t.action.startsWith ("grp:"))
     {
         int g = t.action.fromFirstOccurrenceOf (":", false, false).getIntValue();
@@ -2301,9 +2497,9 @@ void MainComponent::routesDialog()
 void MainComponent::applyRouting (Routing r, int count)
 {
     if (control && std::any_of (r.begin(), r.end(), [] (auto& x) { return x.mode != Out::off; }))
-        return info ("Entradas/Salidas", u8 ("Desactivá el control de QLC+ primero. El control remoto y la salida propia son excluyentes."));
+        return info ("Conexiones", u8 ("Desactivá el control de QLC+ primero. El control remoto y la salida propia son excluyentes."));
     auto problem = routingCheck (r);
-    if (problem.isNotEmpty()) return info ("Entradas/Salidas", problem);
+    if (problem.isNotEmpty()) return info ("Conexiones", problem);
     bool wasOn = engine.emitting();
     bool turningOn = std::any_of (r.begin(), r.end(), [] (auto& x) { return x.mode != Out::off; });
     if (turningOn && ! wasOn) { const ScopedLock sl (show.lock); show.black = true; }
@@ -2350,7 +2546,7 @@ IOPage::State MainComponent::ioState()
 
 void MainComponent::recordDesk()
 {
-    form ("Grabar escena del desk", u8 ("Guarda el estado actual con los valores fijos del Simple Desk como una escena nueva."),
+    form ("Grabar escena del desk", u8 ("Guarda el estado actual con los valores fijos de Canales como una escena nueva."),
           { { "name", "Nombre", "Desk " + String ((int) show.cues.size() + 1), {} } }, { "Grabar", "Cancelar" },
           [this] (int r, const Values& v) {
               if (r != 1 || v.at ("name").isEmpty()) return;

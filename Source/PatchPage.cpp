@@ -456,7 +456,7 @@ void PatchPage::showSelection()
     if (! one)
     {
         selName.clear(); selAddress.clear();
-        channels.setText (show.sel.size() > 1 ? String ((int) show.sel.size()) + u8 (" luces seleccionadas en el Escenario.\nTocá una en la grilla para ver su detalle.")
+        channels.setText (show.sel.size() > 1 ? String ((int) show.sel.size()) + u8 (" luces seleccionadas en Escenas.\nTocá una en la grilla para ver su detalle.")
                                               : u8 ("Tocá una luminaria en la grilla para ver y cambiar su nombre, universo y dirección."), false);
         grid.repaint();
         return;

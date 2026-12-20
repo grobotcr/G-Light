@@ -26,5 +26,11 @@ struct GeneratedShow
     Timeline timeline;
 };
 // Arma escenas acordes a cada sección (suave = respirar cálido, media = ola, fuerte = ola/barrido rápido) y el show.
+// Estilos de escena por intensidad (0 suave, 1 media, 2 fuerte); 5 variantes cada una
+int songLookCount();
+Cue songLookCue (int level, int variant, const juce::String& name, const Rig&);
+int songLevelOf (const juce::String& cueName);   // -1 si el nombre no lo dice
+int songVariantOf (const Cue&, int level);       // -1 si no coincide con ninguno
+
 GeneratedShow buildSongShow (const SongAnalysis&, const Rig&, const juce::String& title, int page);
 }
