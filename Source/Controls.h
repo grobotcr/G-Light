@@ -16,6 +16,9 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
     void startWaiting (const Target&);
+    void chooseManual (const Target&);   // elegir a mano: tipo, canal y nota/número
+    static int parseNote (const juce::String&);        // "60", "C3", "Do3", "F#2" → 0–127, -1 si no se entiende
+    static juce::String noteName (int note);          // 60 → "C3 / Do3"
     std::function<void()> onChanged;
     static juce::String pretty (const juce::String& id);   // "N1/60" → "Nota 60 · canal 1"
 private:
@@ -27,6 +30,7 @@ private:
     void filter();
     juce::StringArray idsFor (const Target&) const;
     void remove (const Target&);
+    juce::String nameOf (const Target&) const;
     Show& show;
     MidiMapper& mapper;
     std::vector<Entry> all, shown;
