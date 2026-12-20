@@ -1,7 +1,7 @@
-G-LIGHT 1.7.2 · Controlador DMX nativo para Windows, Mac y Linux
+G-LIGHT 1.7.3 · Controlador DMX nativo para Windows, Mac y Linux
 
 INSTALAR EN WINDOWS (10 y 11, 64 bits)
-- Instalador: ejecutá G-Light-1.7.2-Instalador.exe. Se instala en tu usuario, sin
+- Instalador: ejecutá G-Light-1.7.3-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
@@ -10,15 +10,15 @@ INSTALAR EN WINDOWS (10 y 11, 64 bits)
   si permitís la red. Aceptá en redes privadas.
 
 INSTALAR EN MAC (macOS 11 o más nuevo, Apple Silicon o Intel)
-- Abrí G-Light-1.7.2-Mac.dmg y arrastrá G-Light a Aplicaciones.
+- Abrí G-Light-1.7.3-Mac.dmg y arrastrá G-Light a Aplicaciones.
 - No está firmado por Apple: la primera vez hacé clic derecho sobre G-Light > Abrir >
   Abrir. Si dice que "está dañado", en Terminal: xattr -cr /Applications/G-Light.app
 - La interfaz Open DMX (FTDI) aparece sola como "FTDI (S/N …)": macOS ya trae el
   controlador. Cerrá QLC+ antes, porque no pueden usarla los dos a la vez.
 
 INSTALAR EN LINUX (Ubuntu 20.04+, Linux Mint 20+, Debian 11+, Zorin, Pop!_OS…)
-- Paquete: doble clic en G-Light-1.7.2-Linux-amd64.deb, o en una terminal:
-  sudo apt install ./G-Light-1.7.2-Linux-amd64.deb
+- Paquete: doble clic en G-Light-1.7.3-Linux-amd64.deb, o en una terminal:
+  sudo apt install ./G-Light-1.7.3-Linux-amd64.deb
   Queda en el menú de aplicaciones y ya da permiso a la interfaz USB.
 - Portátil (cualquier distribución de 64 bits): descomprimí el .tar.gz, ejecutá una
   vez instalar-permisos-usb.sh (pide tu contraseña) y abrí G-Light.
@@ -38,6 +38,12 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Retirar luces ya no borra las escenas.
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
+
+NOVEDADES 1.7.3
+- Las perillas de la fila EFECTOS ahora dicen "Vel. efectos" y "Tamaño efectos" y se
+  ven apagadas mientras no hay ningún efecto encendido (solo cambian los efectos).
+  Para la velocidad o intensidad de una escena: En vivo > Escena activa.
+- Los nombres largos de escena ya no se pisan con "N pasos".
 
 NOVEDADES 1.7.2
 - Shows con canción: botón "♪ Con canción ▾" junto a Show desde canción. Elegí "Solo

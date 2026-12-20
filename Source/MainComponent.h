@@ -91,7 +91,10 @@ public:
     juce::Slider speed, size;
 private:
     std::vector<std::pair<int, juce::Rectangle<int>>> layout() const;
-    juce::Label speedLabel { {}, "Vel." }, sizeLabel { {}, juce::String::fromUTF8 ("Tamaño") };
+    juce::Label speedLabel { {}, juce::String::fromUTF8 ("Vel. efectos") }, sizeLabel { {}, juce::String::fromUTF8 ("Tamaño efectos") };
+public:
+    void sync();   // atenúa las perillas si no hay ningún efecto encendido
+private:
     juce::TextButton bRelease { "Soltar todo" };
     int chipsRight = 0;
     Show& show;

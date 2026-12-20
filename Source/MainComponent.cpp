@@ -251,7 +251,8 @@ void CueDeck::paint (Graphics& g)
         g.drawText (label ? label (i) : String (i + 1), r.reduced (14, 8).removeFromTop (14), Justification::left);
         g.setColour (on ? Colours::white : ui::text);
         g.setFont (ui::font (14.5f, true));
-        g.drawFittedText (q.name, r.reduced (14, 8).withTrimmedTop (18).toNearestInt(), Justification::topLeft, 2);
+        bool stepsLine = q.frames.size() > 1 && ! q.timed();
+        g.drawFittedText (q.name, r.reduced (14, 8).withTrimmedTop (18).withTrimmedBottom (stepsLine ? 12 : 0).toNearestInt(), Justification::topLeft, 2);
         if (q.layer)
         {
             auto badge = r.reduced (8, 7).removeFromTop (15).removeFromRight (40);
@@ -437,8 +438,8 @@ FxBar::FxBar (Show& s) : show (s)
     }
     speed.setRange (25, 400, 1); speed.setSkewFactorFromMidPoint (100); speed.setValue (100, dontSendNotification);
     size.setRange (0, 100, 1); size.setValue (100, dontSendNotification);
-    speed.setTooltip (u8 ("Velocidad de todos los efectos (100 % = la del BPM)"));
-    size.setTooltip (u8 ("Profundidad de todos los efectos"));
+    speed.setTooltip (u8 ("Velocidad de los efectos encendidos (100 % = la del BPM). No cambia las escenas: para eso usá En vivo > Velocidad."));
+    size.setTooltip (u8 ("Cuánto se notan los efectos encendidos. Sin efectos encendidos no hace nada."));
     for (auto* l : { &speedLabel, &sizeLabel })
     {
         l->setFont (ui::font (11.5f));
@@ -451,14 +452,21 @@ FxBar::FxBar (Show& s) : show (s)
     addAndMakeVisible (bRelease);
 }
 
+void FxBar::sync()
+{
+    bool any;
+    { const ScopedLock sl (show.lock); any = false; for (auto& R : show.fxRuns) if (R.releaseAt < 0) any = true; }
+    for (auto* c : std::initializer_list<Component*> { &speed, &size, &speedLabel, &sizeLabel }) c->setAlpha (any ? 1.0f : 0.4f);
+}
+
 void FxBar::resized()
 {
     auto r = getLocalBounds();
     bRelease.setBounds (r.removeFromRight (bRelease.getBestWidthForHeight (28) + 14).reduced (0, 2));
     r.removeFromRight (8);
     int w = jmin (170, r.getWidth() / 6);
-    size.setBounds (r.removeFromRight (w)); sizeLabel.setBounds (r.removeFromRight (56));
-    speed.setBounds (r.removeFromRight (w)); speedLabel.setBounds (r.removeFromRight (36));
+    size.setBounds (r.removeFromRight (w)); sizeLabel.setBounds (r.removeFromRight (96));
+    speed.setBounds (r.removeFromRight (w)); speedLabel.setBounds (r.removeFromRight (80));
     chipsRight = r.getRight() - 10;
 }
 
@@ -1347,7 +1355,7 @@ void MainComponent::timerCallback()
         stage.repaint();
         int liveSig;
         { const ScopedLock sl (show.lock); liveSig = (int) (show.layers.size() * 1000 + show.fxRuns.size()); }
-        if (show.active != lastActive || show.cues.size() != lastCueCount || liveSig != lastLive) { lastLive = liveSig; refreshDeck(); fxBar.repaint(); }
+        if (show.active != lastActive || show.cues.size() != lastCueCount || liveSig != lastLive) { lastLive = liveSig; refreshDeck(); fxBar.sync(); fxBar.repaint(); }
         std::set<int> used;
         for (auto& f : show.rig) used.insert (f.u);
         song.setText (String ((int) show.rig.size()) + u8 (" FX  ·  ") + String ((int) used.size()) + " U", dontSendNotification);
