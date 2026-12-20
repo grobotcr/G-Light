@@ -15,7 +15,28 @@ public:
     juce::StringArray pages { "General" };
     int newPage = 0;   // página donde se guardan las escenas nuevas
     std::set<int> sel;
-    Frame base, origin, now;
+    Frame base, origin, now;   // now: escena principal (o manual)
+    Frame out;                 // lo que sale: principal + capas + efectos
+
+    // Capas: escenas que se suman encima de la principal
+    struct LayerRun { int cue = -1; double start = 0; Frame origin; double releaseAt = -1, releaseFrom = 1; };
+    std::vector<LayerRun> layers;
+    bool layerOn (int cue) const;
+    void toggleLayer (int cue);
+    void setLayer (int cue, bool layer, const std::vector<int>& mask);
+    void setLayerOptions (int cue, int priority, double fadeIn, double fadeOut);
+
+    // Efectos en vivo
+    std::vector<Effect> effects;
+    struct FxRun { int fx = -1; double start = 0, releaseAt = -1, releaseFrom = 1; };
+    std::vector<FxRun> fxRuns;
+    double fxSpeed = 100, fxSize = 100;   // perillas generales (%)
+    bool effectOn (int i) const;
+    void toggleEffect (int i);
+    void addEffect (const Effect&);
+    void updateEffect (int i, const Effect&);
+    void deleteEffect (int i);
+    void releaseAll();   // suelta capas y efectos
     int active = -1;
     double start = 0, bpm = 105, master = 100;
     bool black = false;

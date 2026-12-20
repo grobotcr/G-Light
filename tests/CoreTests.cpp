@@ -343,8 +343,72 @@ static void songTests()
     CHECK (back.pages.size() == 1 && back.cues[0].frames.size() == 2);
 }
 
+static void layerTests()
+{
+    // Capas: la escena principal queda y la capa se suma solo en sus luces
+    Show show;
+    show.add ("P", "DRGB", 0, 1, 2);
+    show.sel = { 0, 1 };
+    show.edit (0x0000ff, 200);          // las dos en azul
+    show.record ("Base", "#0000ff");
+    show.sel = { 1 };
+    show.edit (0xff0000, 255);          // la segunda en rojo
+    show.record ("Roja", "#ff0000");
+    show.setLayer (1, true, {});
+    CHECK (show.cues[1].layer && usedFixtures (show.cues[1], show.rig).size() == 2);   // las dos están encendidas
+    show.setLayer (1, true, { 1 });
+    CHECK (usedFixtures (show.cues[1], show.rig) == std::vector<int> { 1 });
+    show.setLayerOptions (1, 5, 0, 0);
+    show.setCueTiming (0, 2, 0);
+    show.go (0);
+    show.tick (Show::clockMs() + 10);
+    show.go (1);                        // capa: no reemplaza a la principal
+    CHECK (show.active == 0 && show.layerOn (1));
+    show.tick (Show::clockMs() + 10);
+    auto f = show.snapshot();
+    CHECK (f[0][3] == 255 && f[0][1] == 0 && f[1][1] == 255 && f[1][3] == 0);
+    show.go (1);                        // otra vez: se apaga
+    show.tick (Show::clockMs() + 10);
+    f = show.snapshot();
+    CHECK (! show.layerOn (1) && show.layers.empty() && f[1][3] == 255);
+
+    // Efectos
+    Effect e;
+    e.kind = "Pulso"; e.beats = 1; e.size = 100; e.spread = 0; e.fixtures = { 0, 1 };
+    Frame fr = show.snapshot();
+    applyEffect (e, show.rig, fr, 0.5);                 // a medio ciclo: intensidad en 0
+    CHECK (fr[0][0] == 0 && fr[1][0] == 0);
+    fr = show.snapshot();
+    applyEffect (e, show.rig, fr, 1.0);                 // ciclo completo: intacto
+    CHECK (fr[0][0] == 200);
+    e.kind = juce::String::fromUTF8 ("Persecución"); e.spread = 100;
+    fr = show.snapshot();
+    applyEffect (e, show.rig, fr, 0.1);
+    CHECK (fr[0][0] == 200 && fr[1][0] == 0);           // una luz por vez
+    e.kind = juce::String::fromUTF8 ("Arcoíris"); e.spread = 0;
+    fr = show.snapshot();
+    applyEffect (e, show.rig, fr, 0);
+    CHECK (fr[0][1] == 255 && fr[0][3] == 0 && fr[0][0] == 200);   // rojo, intensidad igual
+    e.kind = "Colores"; e.palette = { "#00ff00", "#0000ff" };
+    fr = show.snapshot();
+    applyEffect (e, show.rig, fr, 0.1);
+    CHECK (fr[1][2] == 255 && fr[1][1] == 0);
+    show.addEffect (e);
+    show.toggleEffect (0);
+    CHECK (show.effectOn (0));
+    show.releaseAll();
+    CHECK (! show.effectOn (0));
+    auto back = fromJson (juce::JSON::parse (juce::JSON::toString (toJson (show.project()))));
+    CHECK (back.effects.size() == 1 && back.effects[0].palette.size() == 2 && back.cues[1].layer && back.cues[1].mask == std::vector<int> { 1 } && back.cues[1].priority == 5);
+    show.sel = { 0 };
+    show.removeSelected();
+    CHECK (show.cues[1].mask == std::vector<int> { 0 } && show.effects[0].fixtures == std::vector<int> { 0 });
+    CHECK (hsv (0) == 0xff0000 && hsv (1.0 / 3) == 0x00ff00);
+}
+
 int main()
 {
+    layerTests();
     midiTests(); protocolTests(); showTests(); importTests(); captureTest(); engineTest(); deskShowTests(); formatTests(); libraryTests(); songTests();
     std::cout << passed << " pruebas correctas, " << failed << " fallas\n";
     return failed ? 1 : 0;

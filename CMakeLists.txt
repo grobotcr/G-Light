@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(GLight VERSION 1.4.0 LANGUAGES C CXX)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS mínimo")
+project(GLight VERSION 1.5.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -23,7 +24,7 @@ juce_add_binary_data(GLightData SOURCES
   Assets/fonts/SpaceGrotesk-Regular.ttf Assets/fonts/SpaceGrotesk-Medium.ttf Assets/fonts/SpaceGrotesk-Bold.ttf
   Assets/fonts/JetBrainsMono-Medium.ttf)
 
-set(GLIGHT_CORE Source/Core.cpp Source/Library.cpp Source/Song.cpp Source/Formats.cpp Source/Show.cpp Source/Net.cpp Source/Web.cpp Source/Usb.cpp)
+set(GLIGHT_CORE Source/Core.cpp Source/Library.cpp Source/Song.cpp Source/Formats.cpp Source/Show.cpp Source/Net.cpp Source/Web.cpp Source/Usb.cpp Source/SerialLinux.cpp)
 
 juce_add_gui_app(GLight
   PRODUCT_NAME "G-Light"

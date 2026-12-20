@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=G-Light
+GenericName=Control de luces DMX
+Comment=Controlador DMX: escenas, efectos, shows y Art-Net/sACN/USB
+Exec=/opt/g-light/G-Light %f
+Icon=g-light
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=G-Light

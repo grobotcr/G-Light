@@ -37,12 +37,173 @@ void Show::tick (double t)
     else playing = -1;
     const Cue* q = (active >= 0 && active < (int) cues.size()) ? &cues[(size_t) active] : nullptr;
     now = mix (q, t - start, bpm, origin, base);
+    out = now;
+
+    // Capas: de menor a mayor prioridad; a igual prioridad, la última encendida queda arriba
+    std::vector<size_t> order;
+    for (size_t k = 0; k < layers.size(); ++k) order.push_back (k);
+    std::stable_sort (order.begin(), order.end(), [this] (size_t a, size_t b) {
+        auto pa = layers[a].cue < (int) cues.size() ? cues[(size_t) layers[a].cue].priority : 0;
+        auto pb = layers[b].cue < (int) cues.size() ? cues[(size_t) layers[b].cue].priority : 0;
+        return pa != pb ? pa < pb : layers[a].start < layers[b].start;
+    });
+    std::vector<int> dead;
+    for (auto k : order)
+    {
+        auto& L = layers[k];
+        if (L.cue < 0 || L.cue >= (int) cues.size()) { dead.push_back ((int) k); continue; }
+        auto& c = cues[(size_t) L.cue];
+        double w = c.fadeIn > 0 ? juce::jmin (1.0, (t - L.start) / c.fadeIn) : 1.0;
+        if (L.releaseAt >= 0)
+        {
+            w = c.fadeOut > 0 ? L.releaseFrom * (1.0 - (t - L.releaseAt) / c.fadeOut) : 0.0;
+            if (w <= 0) { dead.push_back ((int) k); continue; }
+        }
+        if (c.frames.empty()) { dead.push_back ((int) k); continue; }
+        // La capa aparece con su propio fundido; entre pasos, el primero llega desde el último (bucle)
+        auto row = mix (&c, t - L.start, bpm, c.frames.back(), c.frames.back());
+        out = overlay (out, row, usedFixtures (c, rig), w);
+    }
+    std::sort (dead.rbegin(), dead.rend());
+    for (int k : dead) layers.erase (layers.begin() + k);
+
+    // Efectos encima de todo
+    std::vector<int> fxDead;
+    for (size_t k = 0; k < fxRuns.size(); ++k)
+    {
+        auto& R = fxRuns[k];
+        if (R.fx < 0 || R.fx >= (int) effects.size()) { fxDead.push_back ((int) k); continue; }
+        double w = juce::jmin (1.0, (t - R.start) / 300.0);
+        if (R.releaseAt >= 0)
+        {
+            w = R.releaseFrom * (1.0 - (t - R.releaseAt) / 400.0);
+            if (w <= 0) { fxDead.push_back ((int) k); continue; }
+        }
+        auto e = effects[(size_t) R.fx];
+        e.size = e.size * fxSize / 100.0;
+        double beats = (t - R.start) * juce::jlimit (30.0, 300.0, bpm) / 60000.0 * fxSpeed / 100.0;
+        applyEffect (e, rig, out, beats, w);
+    }
+    std::sort (fxDead.rbegin(), fxDead.rend());
+    for (int k : fxDead) fxRuns.erase (fxRuns.begin() + k);
+}
+
+bool Show::layerOn (int cue) const
+{
+    for (auto& L : layers) if (L.cue == cue && L.releaseAt < 0) return true;
+    return false;
+}
+
+void Show::toggleLayer (int cue)
+{
+    const juce::ScopedLock sl (lock);
+    if (cue < 0 || cue >= (int) cues.size()) return;
+    auto t = clockMs();
+    for (auto& L : layers)
+        if (L.cue == cue && L.releaseAt < 0)
+        {
+            auto& c = cues[(size_t) cue];
+            L.releaseFrom = c.fadeIn > 0 ? juce::jmin (1.0, (t - L.start) / c.fadeIn) : 1.0;
+            L.releaseAt = t;
+            return;
+        }
+    LayerRun L;
+    L.cue = cue; L.start = t; L.origin = out.empty() ? now : out;
+    layers.push_back (L);
+}
+
+void Show::setLayer (int cue, bool layer, const std::vector<int>& mask)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (cue < 0 || cue >= (int) cues.size()) return;
+        auto& c = cues[(size_t) cue];
+        c.layer = layer;
+        c.mask = layer ? mask : std::vector<int>();
+        if (! layer) for (auto& L : layers) if (L.cue == cue && L.releaseAt < 0) { L.releaseAt = clockMs(); L.releaseFrom = 1; }
+        if (layer && active == cue) manual();
+    }
+    notify();
+}
+
+void Show::setLayerOptions (int cue, int priority, double fadeIn, double fadeOut)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (cue < 0 || cue >= (int) cues.size()) return;
+        auto& c = cues[(size_t) cue];
+        c.priority = juce::jlimit (0, 9, priority);
+        c.fadeIn = juce::jlimit (0.0, 60000.0, fadeIn);
+        c.fadeOut = juce::jlimit (0.0, 60000.0, fadeOut);
+    }
+    notify();
+}
+
+bool Show::effectOn (int i) const
+{
+    for (auto& R : fxRuns) if (R.fx == i && R.releaseAt < 0) return true;
+    return false;
+}
+
+void Show::toggleEffect (int i)
+{
+    const juce::ScopedLock sl (lock);
+    if (i < 0 || i >= (int) effects.size()) return;
+    auto t = clockMs();
+    for (auto& R : fxRuns)
+        if (R.fx == i && R.releaseAt < 0)
+        {
+            R.releaseFrom = juce::jmin (1.0, (t - R.start) / 300.0);
+            R.releaseAt = t;
+            return;
+        }
+    fxRuns.push_back ({ i, t });
+}
+
+void Show::addEffect (const Effect& e)
+{
+    { const juce::ScopedLock sl (lock); effects.push_back (e); }
+    notify();
+}
+
+void Show::updateEffect (int i, const Effect& e)
+{
+    { const juce::ScopedLock sl (lock); if (i >= 0 && i < (int) effects.size()) effects[(size_t) i] = e; }
+    notify();
+}
+
+void Show::deleteEffect (int i)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (i < 0 || i >= (int) effects.size()) return;
+        effects.erase (effects.begin() + i);
+        std::vector<FxRun> keep;
+        for (auto R : fxRuns) { if (R.fx == i) continue; if (R.fx > i) --R.fx; keep.push_back (R); }
+        fxRuns = keep;
+        for (auto it = bindings.begin(); it != bindings.end();)
+        {
+            if (it->second.action == "fx:" + String (i)) { it = bindings.erase (it); continue; }
+            if (it->second.action.startsWith ("fx:") && it->second.action.substring (3).getIntValue() > i)
+                it->second.action = "fx:" + String (it->second.action.substring (3).getIntValue() - 1);
+            ++it;
+        }
+    }
+    notify();
+}
+
+void Show::releaseAll()
+{
+    const juce::ScopedLock sl (lock);
+    auto t = clockMs();
+    for (auto& L : layers) if (L.releaseAt < 0) { L.releaseAt = t; L.releaseFrom = 1; }
+    for (auto& R : fxRuns) if (R.releaseAt < 0) { R.releaseAt = t; R.releaseFrom = 1; }
 }
 
 Levels Show::output()
 {
     const juce::ScopedLock sl (lock);
-    auto lv = levels (rig, now, black, master);
+    auto lv = levels (rig, out.size() == rig.size() ? out : now, black, master);
     auto t = clockMs();
     for (int u : inputMerge)
     {
@@ -80,7 +241,7 @@ void Show::releaseDesk (int u)
 Frame Show::deskFrame()
 {
     const juce::ScopedLock sl (lock);
-    Frame f = now;
+    Frame f = out.size() == rig.size() ? out : now;
     for (size_t i = 0; i < rig.size() && i < f.size(); ++i)
         if (auto it = desk.find (rig[i].u); it != desk.end())
             for (int k = 0; k < rig[i].ch.length() && (size_t) k < f[i].size(); ++k)
@@ -117,14 +278,15 @@ double Show::showTime()
 Frame Show::snapshot()
 {
     const juce::ScopedLock sl (lock);
-    return now;
+    return out.size() == rig.size() ? out : now;
 }
 
 void Show::load (const Project& p)
 {
     {
         const juce::ScopedLock sl (lock);
-        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows; pages = p.pages;
+        rig = p.rig; cues = p.cues; bindings = p.bindings; bpm = p.bpm; shows = p.shows; pages = p.pages; effects = p.effects;
+        layers.clear(); fxRuns.clear();
         if (pages.isEmpty()) pages.add ("General");
         active = -1; playing = -1; desk.clear();
         base = rest (rig); now = base; origin = base;
@@ -138,7 +300,7 @@ Project Show::project()
 {
     const juce::ScopedLock sl (lock);
     Project p;
-    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows; p.pages = pages;
+    p.rig = rig; p.cues = cues; p.bindings = bindings; p.bpm = bpm; p.shows = shows; p.pages = pages; p.effects = effects;
     return p;
 }
 
@@ -147,6 +309,7 @@ void Show::clear()
     {
         const juce::ScopedLock sl (lock);
         rig.clear(); cues.clear(); bindings.clear(); sel.clear(); shows.clear(); desk.clear();
+        effects.clear(); layers.clear(); fxRuns.clear();
         pages = { "General" };
         active = -1; playing = -1; base.clear(); now.clear(); origin.clear();
     }
@@ -248,8 +411,21 @@ void Show::removeSelected()
             for (size_t i = 0; i < vec.size(); ++i) if (! sel.count ((int) i)) out.push_back (vec[i]);
             vec = out;
         };
-        keep (rig); keep (base); keep (now); keep (origin);
-        for (auto& q : cues) for (auto& f : q.frames) keep (f);
+        auto remap = [this] (std::vector<int>& v) {
+            std::vector<int> o;
+            for (int i : v)
+            {
+                if (sel.count (i)) continue;
+                int shift = 0;
+                for (int s2 : sel) if (s2 < i) ++shift;
+                o.push_back (i - shift);
+            }
+            v = o;
+        };
+        keep (rig); keep (base); keep (now); keep (origin); out = now;
+        for (auto& q : cues) { for (auto& f : q.frames) keep (f); remap (q.mask); }
+        for (auto& e : effects) remap (e.fixtures);
+        for (auto& L : layers) keep (L.origin);
         sel.clear();
     }
     notify();
@@ -288,6 +464,7 @@ void Show::go (int i, bool fromShow)
 {
     const juce::ScopedLock sl (lock);
     if (i < 0 || i >= (int) cues.size()) return;
+    if (cues[(size_t) i].layer && ! fromShow) { toggleLayer (i); return; }
     if (! fromShow) playing = -1;
     origin = now; active = i; start = clockMs();
 }
@@ -298,6 +475,7 @@ void Show::stop()
     playing = -1;
     manual();
     base = rest (rig);
+    releaseAll();
 }
 
 void Show::record (const String& name, const String& color)
@@ -348,6 +526,11 @@ void Show::deleteCue (int i)
         if (active == i) manual();
         else if (active > i) --active;
         cues.erase (cues.begin() + i);
+        {
+            std::vector<LayerRun> keepL;
+            for (auto L : layers) { if (L.cue == i) continue; if (L.cue > i) --L.cue; keepL.push_back (L); }
+            layers = keepL;
+        }
         for (auto& tl : shows)
         {
             std::vector<Block> keep;
@@ -417,6 +600,7 @@ void Show::moveCue (int from, int to)
             return c;
         };
         if (active >= 0) active = map (active);
+        for (auto& L : layers) L.cue = map (L.cue);
         for (auto& tl : shows) for (auto& b : tl.blocks) b.cue = map (b.cue);
         for (auto& [k, t] : bindings) if (t.cue >= 0) t.cue = map (t.cue);
     }

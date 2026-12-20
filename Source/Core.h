@@ -46,8 +46,27 @@ struct Cue
     double end = 0;
     bool loop = false;
     int page = 0;                              // página (pestaña) del banco de escenas
+    bool layer = false;                        // capa: se suma encima de la escena principal
+    std::vector<int> mask;                     // luces que toca la capa (vacío = todas las usadas)
+    int priority = 1;                          // entre capas, gana la de mayor prioridad
+    double fadeIn = 400, fadeOut = 600;        // ms al entrar y salir como capa
     bool timed() const { return ! times.empty() || fadeMs.has_value(); }
 };
+
+// Efecto en vivo que modula la mezcla (relativo: intensidad · absoluto: color)
+struct Effect
+{
+    juce::String name, kind = "Pulso";         // Pulso, Persecución, Estrobo, Arcoíris, Colores
+    juce::StringArray palette;
+    double beats = 2;                          // pulsos por ciclo
+    double size = 100;                         // profundidad 0–100 %
+    double spread = 100;                       // desfase entre luces 0–100 % del ciclo
+    std::vector<int> fixtures;                 // luces afectadas
+    int page = 0;
+};
+
+const juce::StringArray& effectKinds();
+juce::uint32 hsv (double h, double s = 1, double v = 1);
 
 struct Target
 {
@@ -83,6 +102,7 @@ struct Project
     std::vector<Timeline> shows;
     Bindings bindings;
     juce::StringArray pages { "General" };
+    std::vector<Effect> effects;
     double bpm = 120;
     bool sceneOnly = false;
     juce::String report;
@@ -97,6 +117,9 @@ Frame rest (const Rig&);   // valores de reposo (obturadores abiertos, intensida
 Frame blend (const Frame& from, const Frame& to, double m);
 Frame timeline (const Cue&, double ms, const Frame& initial);
 Frame mix (const Cue* active, double elapsedMs, double bpm, const Frame& origin, const Frame& base);
+std::vector<int> usedFixtures (const Cue&, const Rig&);   // luces que la escena cambia respecto del reposo
+Frame overlay (const Frame& under, const Frame& top, const std::vector<int>& mask, double weight);
+void applyEffect (const Effect&, const Rig&, Frame&, double beatsElapsed, double weight = 1);
 Levels levels (const Rig&, const Frame& now, bool black, double master);
 Cue pattern (const juce::String& name, const juce::StringArray& palette, double level, double beats, double fade,
              const juce::String& kind, const Rig&, const std::vector<int>& selection, const Frame& now);

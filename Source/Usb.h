@@ -18,6 +18,9 @@ struct UsbInterface
 // los puertos COM sueltos se listan como opción manual.
 std::vector<UsbInterface> findUsbInterfaces();
 
+// ¿Parece una interfaz DMX (FTDI o Enttec) y no un puerto serie cualquiera?
+bool looksDmx (const juce::String& key);
+
 // Trama Open DMX: código de inicio 0 + 512 canales.
 juce::MemoryBlock openDmxFrame (const Universe&);
 

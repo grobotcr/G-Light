@@ -1,13 +1,29 @@
-G-LIGHT 1.4 · Controlador DMX nativo para Windows 10 y 11 (64 bits)
+G-LIGHT 1.5 · Controlador DMX nativo para Windows, Mac y Linux
 
-INSTALAR
-- Instalador: ejecutá G-Light-1.4.0-Instalador.exe. Se instala en tu usuario, sin
+INSTALAR EN WINDOWS (10 y 11, 64 bits)
+- Instalador: ejecutá G-Light-1.5.0-Instalador.exe. Se instala en tu usuario, sin
   permisos de administrador, y crea el acceso en el menú Inicio.
 - Portátil: descomprimí el .zip y abrí G-Light.exe. No necesita instalar nada.
 - Como el programa no está firmado, Windows puede mostrar "Windows protegió su PC".
   Tocá "Más información" y luego "Ejecutar de todas formas".
 - La primera vez que uses Capturar Art-Net, el Firewall de Windows puede preguntar
   si permitís la red. Aceptá en redes privadas.
+
+INSTALAR EN MAC (macOS 11 o más nuevo, Apple Silicon o Intel)
+- Abrí G-Light-1.5.0-Mac.dmg y arrastrá G-Light a Aplicaciones.
+- No está firmado por Apple: la primera vez hacé clic derecho sobre G-Light > Abrir >
+  Abrir. Si dice que "está dañado", en Terminal: xattr -cr /Applications/G-Light.app
+- La interfaz Open DMX (FTDI) aparece sola como "FTDI (S/N …)": macOS ya trae el
+  controlador. Cerrá QLC+ antes, porque no pueden usarla los dos a la vez.
+
+INSTALAR EN LINUX (Ubuntu 20.04+, Linux Mint 20+, Debian 11+, Zorin, Pop!_OS…)
+- Paquete: doble clic en G-Light-1.5.0-Linux-amd64.deb, o en una terminal:
+  sudo apt install ./G-Light-1.5.0-Linux-amd64.deb
+  Queda en el menú de aplicaciones y ya da permiso a la interfaz USB.
+- Portátil (cualquier distribución de 64 bits): descomprimí el .tar.gz, ejecutá una
+  vez instalar-permisos-usb.sh (pide tu contraseña) y abrí G-Light.
+- La interfaz aparece con su nombre y número de serie, por ejemplo
+  "FT232R USB UART (S/N ABA2N6N6) · ttyUSB0".
 
 QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Ya no usa navegador ni Node.js. Es una sola aplicación.
@@ -22,6 +38,22 @@ QUÉ CAMBIA RESPECTO DE LA VERSIÓN HTML
 - Retirar luces ya no borra las escenas.
 - Abre tus proyectos .json anteriores, escenas .glscene y workspaces .qxw de QLC+.
   También podés arrastrar el archivo sobre la ventana.
+
+NOVEDADES 1.5
+- Capas: clic derecho en una escena > "Usar como capa". Una capa se enciende ENCIMA de
+  la escena principal sin reemplazarla (por ejemplo: fondo azul + frente blanco para
+  la predicación). Podés tener varias a la vez; se marcan con "CAPA". Tocala otra vez
+  para apagarla. Solo toca las luces que tiene encendidas, o las que elijas con
+  "Capa: solo las luces seleccionadas". En "Capa: prioridad y fundidos" elegís cuál
+  gana si dos usan la misma luz y cuánto tarda en entrar y salir.
+- Efectos en vivo (fila EFECTOS): ＋ Efecto crea Pulso, Persecución, Estrobo,
+  Arcoíris o Colores sobre las luces seleccionadas. Funcionan encima de cualquier
+  escena y siguen el BPM / Tap. Desfase 0 % = todas juntas, 100 % = en ola.
+  Tocá el efecto para encenderlo o apagarlo; clic derecho para editar o cambiar luces.
+- Perillas generales: Vel. y Tamaño de todos los efectos. "Soltar todo" apaga capas
+  y efectos con fundido. STOP también los apaga.
+- MIDI: Aprender MIDI ahora incluye cada efecto y "Soltar capas y efectos".
+- Versiones para Mac y Linux, con salida Open DMX / Enttec por USB.
 
 NOVEDADES 1.4
 - Páginas de escenas: pestañas sobre el banco (Todas · General · +). Creá páginas por

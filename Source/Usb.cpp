@@ -11,10 +11,14 @@
  #include <mmsystem.h>
  #pragma comment(lib, "winmm.lib")
 #else
+ #include <cerrno>
  #include <fcntl.h>
  #include <sys/ioctl.h>
  #include <termios.h>
  #include <unistd.h>
+ #if JUCE_MAC
+  #include <IOKit/serial/ioss.h>
+ #endif
 #endif
 
 namespace gl
@@ -88,6 +92,22 @@ static bool looksPro (const String& description)
     return d.contains ("PRO") && ! d.contains ("OPEN");
 }
 
+bool looksDmx (const String& key)
+{
+    return key.startsWith ("ftdi:") || key.containsIgnoreCase ("ftdi") || key.contains ("usbserial") || key.containsIgnoreCase ("dmx");
+}
+
+#if ! JUCE_WINDOWS
+bool setSerialSpeed (int fd, int baud, bool lowLatency);   // SerialLinux.cpp / abajo en Mac
+#endif
+#if JUCE_MAC
+bool setSerialSpeed (int fd, int baud, bool)
+{
+    speed_t s = (speed_t) baud;
+    return ioctl (fd, IOSSIOSPEED, &s) == 0;
+}
+#endif
+
 std::vector<UsbInterface> findUsbInterfaces()
 {
     std::vector<UsbInterface> out;
@@ -120,12 +140,43 @@ std::vector<UsbInterface> findUsbInterfaces()
         if (QueryDosDeviceW (name.toWideCharPointer(), buf, 512))
             out.push_back ({ name, name + String::fromUTF8 (" (puerto COM)"), false });
     }
-#else
-    for (auto& f : juce::File ("/dev").findChildFiles (juce::File::findFiles, false, "*"))
+#elif JUCE_MAC
+    // macOS trae el controlador FTDI: la interfaz aparece como /dev/cu.usbserial-<serie>
+    for (auto& f : juce::File ("/dev").findChildFiles (juce::File::findFiles, false, "cu.*"))
     {
         auto n = f.getFileName();
-        if (n.startsWith ("ttyUSB") || n.startsWith ("ttyACM") || n.startsWith ("cu.usbserial"))
-            out.push_back ({ f.getFullPathName(), n, false });
+        if (n.startsWith ("cu.usbserial"))
+        {
+            auto serial = n.fromFirstOccurrenceOf ("-", false, false);
+            out.push_back ({ f.getFullPathName(), "FTDI" + (serial.isNotEmpty() ? " (S/N " + serial + ")" : String()), false });
+        }
+        else if (n.startsWith ("cu.usbmodem"))
+            out.push_back ({ f.getFullPathName(), n + String::fromUTF8 (" (puerto serie)"), false });
+    }
+#else
+    // Linux: /dev/serial/by-id da un nombre estable con fabricante, modelo y número de serie
+    juce::StringArray seen;
+    for (auto& f : juce::File ("/dev/serial/by-id").findChildFiles (juce::File::findFiles, false, "*"))
+    {
+        auto n = f.getFileName();                               // usb-FTDI_FT232R_USB_UART_ABA2N6N6-if00-port0
+        auto real = f.getLinkedTarget().getFullPathName();
+        seen.add (real);
+        auto body = n.fromFirstOccurrenceOf ("usb-", false, false).upToLastOccurrenceOf ("-if", false, false);
+        auto serial = body.fromLastOccurrenceOf ("_", false, false);
+        auto model = body.upToLastOccurrenceOf ("_", false, false).replaceCharacter ('_', ' ');
+        if (model.startsWith ("FTDI ")) model = model.substring (5);
+        UsbInterface u;
+        u.key = f.getFullPathName();
+        u.pro = looksPro (model);
+        u.label = (model.isNotEmpty() ? model : n) + (serial.isNotEmpty() ? " (S/N " + serial + ")" : String())
+                + String::fromUTF8 (" · ") + juce::File (real).getFileName();
+        out.push_back (u);
+    }
+    for (auto& f : juce::File ("/dev").findChildFiles (juce::File::findFiles, false, "tty*"))
+    {
+        auto n = f.getFileName();
+        if ((n.startsWith ("ttyUSB") || n.startsWith ("ttyACM")) && ! seen.contains (f.getFullPathName()))
+            out.push_back ({ f.getFullPathName(), n + String::fromUTF8 (" (puerto serie)"), false });
     }
 #endif
     return out;
@@ -206,14 +257,36 @@ bool UsbDmx::open()
     SetCommTimeouts (impl->com, &t);
     return true;
 #else
-    impl->fd = ::open (key.toRawUTF8(), O_RDWR | O_NOCTTY);
-    if (impl->fd < 0) { lastError = "No se pudo abrir " + key; return false; }
+    impl->fd = ::open (key.toRawUTF8(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (impl->fd < 0)
+    {
+        auto e = errno;
+       #if JUCE_LINUX
+        if (e == EACCES)
+            lastError = String::fromUTF8 ("Sin permiso para la interfaz USB. En una terminal: sudo usermod -aG dialout $USER  y después cerrá sesión y volvé a entrar");
+        else
+       #endif
+        lastError = e == EBUSY ? String::fromUTF8 ("La interfaz está en uso por otro programa (¿QLC+?)") : "No se pudo abrir " + key;
+        return false;
+    }
+    fcntl (impl->fd, F_SETFL, 0);   // de nuevo bloqueante para escribir
     termios t {};
     tcgetattr (impl->fd, &t);
     cfmakeraw (&t);
+    t.c_cflag &= ~(tcflag_t) (PARENB | CSIZE | CRTSCTS);
+    t.c_cflag |= CS8 | CLOCAL | CREAD;
+    if (pro) t.c_cflag &= ~(tcflag_t) CSTOPB; else t.c_cflag |= CSTOPB;   // DMX: 8N2
+    cfsetispeed (&t, B115200);
     cfsetospeed (&t, B115200);
-    if (! pro) t.c_cflag |= CSTOPB;
     tcsetattr (impl->fd, TCSANOW, &t);
+    // Open DMX necesita 250 000 baudios exactos, que no es una velocidad estándar
+    if (! pro && ! setSerialSpeed (impl->fd, 250000, true))
+    {
+        lastError = String::fromUTF8 ("La interfaz no acepta 250 000 baudios");
+        ::close (impl->fd); impl->fd = -1;
+        return false;
+    }
+    tcflush (impl->fd, TCIOFLUSH);
     return true;
 #endif
 }
@@ -264,7 +337,13 @@ bool UsbDmx::sendFrame (const Universe& u)
     return false;
 #else
     if (impl->fd < 0) return false;
-    if (! pro) { ioctl (impl->fd, TIOCSBRK); spinMicros (120); ioctl (impl->fd, TIOCCBRK); spinMicros (16); }
+    if (! pro)
+    {
+        if (ioctl (impl->fd, TIOCSBRK) != 0) return false;
+        spinMicros (120);
+        ioctl (impl->fd, TIOCCBRK);
+        spinMicros (16);
+    }
     return ::write (impl->fd, packet.getData(), packet.getSize()) == (ssize_t) packet.getSize();
 #endif
 }
@@ -306,6 +385,8 @@ void UsbDmx::run()
 #if JUCE_WINDOWS
     timeBeginPeriod (1);
     SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#else
+    setPriority (juce::Thread::Priority::highest);
 #endif
     double nextTry = 0, windowStart = juce::Time::getMillisecondCounterHiRes();
     int frames = 0, failedInRow = 0;

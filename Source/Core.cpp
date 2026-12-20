@@ -147,6 +147,129 @@ Frame mix (const Cue* q, double elapsed, double bpm, const Frame& origin, const 
     return blend (p, b, m);
 }
 
+// ---------------------------------------------------------------- Capas y efectos
+const juce::StringArray& effectKinds()
+{
+    static const juce::StringArray k { "Pulso", String::fromUTF8 ("Persecución"), "Estrobo", String::fromUTF8 ("Arcoíris"), "Colores" };
+    return k;
+}
+
+juce::uint32 hsv (double h, double s, double v)
+{
+    h = (h - std::floor (h)) * 6.0;
+    int i = (int) h % 6;
+    double f = h - std::floor (h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+    double r = 0, g = 0, b = 0;
+    switch (i) { case 0: r = v; g = t; b = p; break; case 1: r = q; g = v; b = p; break; case 2: r = p; g = v; b = t; break;
+                 case 3: r = p; g = q; b = v; break; case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; }
+    return ((juce::uint32) clamp (r * 255) << 16) | ((juce::uint32) clamp (g * 255) << 8) | (juce::uint32) clamp (b * 255);
+}
+
+static bool lit (const Fixture& f, const Row& r)
+{
+    bool hasD = f.has ('D');
+    for (int k = 0; k < f.ch.length() && (size_t) k < r.size(); ++k)
+    {
+        auto c = f.ch[k];
+        if ((c == 'D' || (! hasD && String ("RGBW").containsChar (c))) && r[(size_t) k] > 0) return true;
+    }
+    return false;
+}
+
+std::vector<int> usedFixtures (const Cue& q, const Rig& rig)
+{
+    if (! q.mask.empty())
+    {
+        std::vector<int> m;
+        for (int i : q.mask) if (i >= 0 && i < (int) rig.size()) m.push_back (i);
+        return m;
+    }
+    std::vector<int> out;
+    for (size_t i = 0; i < rig.size(); ++i)
+        for (auto& f : q.frames)
+            if (i < f.size() && lit (rig[i], f[i])) { out.push_back ((int) i); break; }
+    return out;
+}
+
+Frame overlay (const Frame& under, const Frame& top, const std::vector<int>& mask, double w)
+{
+    Frame out = under;
+    w = juce::jlimit (0.0, 1.0, w);
+    for (int i : mask)
+    {
+        if (i < 0 || (size_t) i >= out.size() || (size_t) i >= top.size()) continue;
+        auto& o = out[(size_t) i];
+        auto& t = top[(size_t) i];
+        for (size_t k = 0; k < o.size() && k < t.size(); ++k)
+            o[k] = clamp (o[k] + (t[k] - o[k]) * w);
+    }
+    return out;
+}
+
+void applyEffect (const Effect& e, const Rig& rig, Frame& f, double beatsElapsed, double weight)
+{
+    std::vector<int> idx;
+    for (int i : e.fixtures) if (i >= 0 && i < (int) rig.size() && (size_t) i < f.size()) idx.push_back (i);
+    if (idx.empty() || weight <= 0) return;
+    double n = (double) idx.size(), size = juce::jlimit (0.0, 1.0, e.size / 100.0) * juce::jlimit (0.0, 1.0, weight);
+    double cycle = beatsElapsed / juce::jmax (0.05, e.beats);
+    int kind = effectKinds().indexOf (e.kind);
+    for (size_t j = 0; j < idx.size(); ++j)
+    {
+        auto& fx = rig[(size_t) idx[j]];
+        auto& row = f[(size_t) idx[j]];
+        double p = cycle - (double) j / n * juce::jlimit (0.0, 1.0, e.spread / 100.0);
+        p -= std::floor (p);
+        bool hasD = fx.has ('D');
+        auto scaleIntensity = [&] (double factor) {
+            for (int k = 0; k < fx.ch.length() && (size_t) k < row.size(); ++k)
+            {
+                auto c = fx.ch[k];
+                if (c == 'D' || (! hasD && String ("RGBW").containsChar (c))) row[(size_t) k] = clamp (row[(size_t) k] * factor);
+            }
+        };
+        if (kind == 0)        // Pulso: respira la intensidad
+            scaleIntensity (1.0 - size * (0.5 - 0.5 * std::cos (2 * juce::MathConstants<double>::pi * p)));
+        else if (kind == 1)   // Persecución: se enciende una luz por vez
+            scaleIntensity (p < juce::jmax (0.12, 1.0 / n) ? 1.0 : 1.0 - size);
+        else if (kind == 2)   // Estrobo
+            scaleIntensity (p < 0.18 ? 1.0 : 1.0 - size);
+        else                  // Arcoíris / Colores: cambia el color, respeta la intensidad
+        {
+            juce::uint32 rgb;
+            if (kind == 3 || e.palette.isEmpty()) rgb = hsv (p);
+            else
+            {
+                double x = p * e.palette.size();
+                int a = (int) std::floor (x) % e.palette.size(), b = (a + 1) % e.palette.size();
+                double m = juce::jlimit (0.0, 1.0, (x - std::floor (x) - 0.7) / 0.3);
+                auto ca = parseHex (e.palette[a]), cb = parseHex (e.palette[b]);
+                rgb = 0;
+                for (int sh : { 16, 8, 0 })
+                {
+                    double x0 = (ca >> sh) & 255, x1 = (cb >> sh) & 255;
+                    rgb |= (juce::uint32) clamp (x0 + (x1 - x0) * m) << sh;
+                }
+            }
+            double level = 1;
+            if (! hasD)
+            {
+                int mx = 0;
+                for (int k = 0; k < fx.ch.length() && (size_t) k < row.size(); ++k)
+                    if (String ("RGBW").containsChar (fx.ch[k])) mx = juce::jmax (mx, (int) row[(size_t) k]);
+                level = mx / 255.0;
+            }
+            double col[3] = { double ((rgb >> 16) & 255), double ((rgb >> 8) & 255), double (rgb & 255) };
+            for (int k = 0; k < fx.ch.length() && (size_t) k < row.size(); ++k)
+            {
+                int c = String ("RGB").indexOfChar (fx.ch[k]);
+                double target = c >= 0 ? col[c] * level : (fx.ch[k] == 'W' && fx.has ('R') ? 0.0 : -1.0);
+                if (target >= 0) row[(size_t) k] = clamp (row[(size_t) k] + (target - row[(size_t) k]) * size);
+            }
+        }
+    }
+}
+
 Levels levels (const Rig& rig, const Frame& now, bool black, double master)
 {
     Levels out;
@@ -316,6 +439,12 @@ var toJson (const Project& p)
         o->setProperty ("frames", frames);
         o->setProperty ("beats", q.beats); o->setProperty ("fade", q.fade);
         if (q.page) o->setProperty ("page", q.page);
+        if (q.layer)
+        {
+            o->setProperty ("layer", true); o->setProperty ("priority", q.priority);
+            o->setProperty ("fadeIn", q.fadeIn); o->setProperty ("fadeOut", q.fadeOut);
+            juce::Array<var> m; for (int i : q.mask) m.add (i); o->setProperty ("mask", m);
+        }
         if (q.fadeMs) o->setProperty ("fadeMs", *q.fadeMs);
         if (! q.times.empty())
         {
@@ -344,6 +473,21 @@ var toJson (const Project& p)
     }
     root->setProperty ("shows", shows);
     { juce::Array<var> pg; for (auto& x : p.pages) pg.add (x); root->setProperty ("pages", pg); }
+    if (! p.effects.empty())
+    {
+        juce::Array<var> fx;
+        for (auto& e : p.effects)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("name", e.name); o->setProperty ("kind", e.kind);
+            juce::Array<var> pal; for (auto& c : e.palette) pal.add (c); o->setProperty ("palette", pal);
+            o->setProperty ("beats", e.beats); o->setProperty ("size", e.size); o->setProperty ("spread", e.spread);
+            juce::Array<var> m; for (int i : e.fixtures) m.add (i); o->setProperty ("fixtures", m);
+            if (e.page) o->setProperty ("page", e.page);
+            fx.add (var (o));
+        }
+        root->setProperty ("effects", fx);
+    }
     auto* b = new juce::DynamicObject();
     for (auto& [k, t] : p.bindings)
         b->setProperty (k, t.cue >= 0 ? var (t.cue) : var (t.action));
@@ -414,6 +558,14 @@ Project fromJson (const var& d)
         q.color = v["color"].toString();
         q.beats = num (v["beats"], -1); q.fade = num (v["fade"], -1);
         q.page = juce::jmax (0, (int) num (v["page"], 0));
+        q.layer = (bool) v["layer"];
+        if (q.layer)
+        {
+            q.priority = juce::jlimit (0, 9, (int) num (v["priority"], 1));
+            q.fadeIn = juce::jlimit (0.0, 60000.0, num (v["fadeIn"], 400));
+            q.fadeOut = juce::jlimit (0.0, 60000.0, num (v["fadeOut"], 600));
+            if (auto* m = v["mask"].getArray()) for (auto& x : *m) if (isInt (x)) q.mask.push_back ((int) x);
+        }
         if (auto* fr = v["frames"].getArray()) for (auto& f : *fr) q.frames.push_back (frameFrom (f));
         if (! v["fadeMs"].isVoid()) q.fadeMs = num (v["fadeMs"], -1);
         if (! v["times"].isVoid())
@@ -453,6 +605,21 @@ Project fromJson (const var& d)
     if (auto* pg = d["pages"].getArray()) { p.pages.clear(); for (auto& x : *pg) p.pages.add (x.toString()); }
     if (p.pages.isEmpty()) p.pages.add ("General");
     for (auto& q : p.cues) if (q.page >= p.pages.size()) q.page = 0;
+    if (auto* fx = d["effects"].getArray())
+        for (auto& v : *fx)
+        {
+            Effect e;
+            e.name = v["name"].toString(); e.kind = v["kind"].toString();
+            if (! effectKinds().contains (e.kind)) e.kind = "Pulso";
+            if (auto* pal = v["palette"].getArray()) for (auto& c : *pal) e.palette.add (c.toString());
+            e.beats = juce::jlimit (0.05, 64.0, num (v["beats"], 2));
+            e.size = juce::jlimit (0.0, 100.0, num (v["size"], 100));
+            e.spread = juce::jlimit (0.0, 100.0, num (v["spread"], 100));
+            if (auto* m = v["fixtures"].getArray()) for (auto& x : *m) if (isInt (x) && (int) x >= 0 && (int) x < (int) p.rig.size()) e.fixtures.push_back ((int) x);
+            e.page = juce::jmax (0, (int) num (v["page"], 0));
+            if (e.page >= p.pages.size()) e.page = 0;
+            p.effects.push_back (e);
+        }
     p.bpm = juce::jlimit (30.0, 300.0, num (d["bpm"], 120));
     p.sceneOnly = d["kind"].toString() == "scene";
     p.report = d["report"].toString();

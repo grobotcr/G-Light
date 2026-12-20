@@ -1,0 +1,4 @@
+# G-Light: permite usar interfaces DMX USB (FTDI / Enttec) sin ser administrador
+# y baja la latencia del chip FTDI a 1 ms para que Open DMX no parpadee.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", MODE="0666"
+ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"

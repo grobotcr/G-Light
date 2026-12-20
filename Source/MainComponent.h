@@ -74,6 +74,25 @@ private:
     Show& show;
 };
 
+// Barra de efectos en vivo: chips que se encienden/apagan, + y perillas generales
+class FxBar : public juce::Component
+{
+public:
+    explicit FxBar (Show&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    std::function<void (int)> onToggle, onMenu;
+    std::function<void()> onAdd, onRelease;
+    juce::Slider speed, size;
+private:
+    std::vector<std::pair<int, juce::Rectangle<int>>> layout() const;
+    juce::Label speedLabel { {}, "Vel." }, sizeLabel { {}, juce::String::fromUTF8 ("Tamaño") };
+    juce::TextButton bRelease { "Soltar todo" };
+    int chipsRight = 0;
+    Show& show;
+};
+
 class FixtureList : public juce::Component, private juce::ListBoxModel
 {
 public:
@@ -252,7 +271,11 @@ private:
     juce::Viewport deckView;
     CueDeck deck { show };
     PageTabs pageTabs { show };
-    int stepTarget = -1;
+    FxBar fxBar { show };
+    int stepTarget = -1, lastLive = -1;
+    void effectDialog (int i);
+    void effectMenu (int i);
+    void layerDialog (int i);
     juce::TextButton bStep { juce::String::fromUTF8 ("＋ Paso") }, bOn { "Encender" }, bOff { "Apagar" };
     juce::Label status, signal, masterLabel, percent;
     juce::Slider master;

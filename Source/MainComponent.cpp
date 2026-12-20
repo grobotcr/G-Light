@@ -233,7 +233,7 @@ void CueDeck::paint (Graphics& g)
         auto& q = show.cues[(size_t) i];
         auto r = tile (pos).toFloat();
         auto c = Colour (0xff000000 | parseHex (q.color));
-        bool on = i == show.active;
+        bool on = i == show.active || show.layerOn (i);
         g.setColour (on ? c.withAlpha (0.28f).overlaidWith (Colour (0x00000000)) : Colour (0xff24262c));
         g.fillRoundedRectangle (r, 7);
         if (on)
@@ -251,6 +251,14 @@ void CueDeck::paint (Graphics& g)
         g.setColour (on ? Colours::white : ui::text);
         g.setFont (ui::font (14.5f, true));
         g.drawFittedText (q.name, r.reduced (14, 8).withTrimmedTop (18).toNearestInt(), Justification::topLeft, 2);
+        if (q.layer)
+        {
+            auto badge = r.reduced (8, 7).removeFromTop (15).removeFromRight (40);
+            g.setColour (on ? ui::lime : ui::dim.withAlpha (0.5f));
+            g.drawRoundedRectangle (badge, 4, 1);
+            g.setFont (ui::font (9.5f, true));
+            g.drawText ("CAPA", badge, Justification::centred);
+        }
         if (q.frames.size() > 1 && ! q.timed())
         {
             g.setColour (ui::dim);
@@ -269,7 +277,7 @@ void CueDeck::paint (Graphics& g)
     {
         g.setColour (ui::dim.withAlpha (0.6f));
         g.setFont (ui::font (11));
-        g.drawText (u8 ("Clic derecho o doble clic en una escena: renombrar, color, pasos, tiempos, página, mover"),
+        g.drawText (u8 ("Clic derecho o doble clic en una escena: renombrar, color, pasos, tiempos, capa, página, mover"),
                     getLocalBounds().removeFromBottom (18).withTrimmedLeft (8), Justification::left);
     }
 }
@@ -330,6 +338,102 @@ void PageTabs::mouseDown (const MouseEvent& e)
             if (id == -2) { if (onAdd) onAdd(); return; }
             if (e.mods.isPopupMenu() && id >= 0) { if (onMenu) onMenu (id); return; }
             if (onSelect) onSelect (id);
+            return;
+        }
+}
+
+// ================================================================ Barra de efectos
+FxBar::FxBar (Show& s) : show (s)
+{
+    for (auto* sl : { &speed, &size })
+    {
+        sl->setSliderStyle (juce::Slider::LinearHorizontal);
+        sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
+        sl->setTextValueSuffix (" %");
+        addAndMakeVisible (sl);
+    }
+    speed.setRange (25, 400, 1); speed.setSkewFactorFromMidPoint (100); speed.setValue (100, dontSendNotification);
+    size.setRange (0, 100, 1); size.setValue (100, dontSendNotification);
+    speed.setTooltip (u8 ("Velocidad de todos los efectos (100 % = la del BPM)"));
+    size.setTooltip (u8 ("Profundidad de todos los efectos"));
+    for (auto* l : { &speedLabel, &sizeLabel })
+    {
+        l->setFont (ui::font (11.5f));
+        l->setColour (Label::textColourId, ui::dim);
+        l->setJustificationType (Justification::centredRight);
+        addAndMakeVisible (l);
+    }
+    bRelease.setTooltip (u8 ("Apaga todas las capas y efectos con su fundido"));
+    bRelease.onClick = [this] { if (onRelease) onRelease(); };
+    addAndMakeVisible (bRelease);
+}
+
+void FxBar::resized()
+{
+    auto r = getLocalBounds();
+    bRelease.setBounds (r.removeFromRight (bRelease.getBestWidthForHeight (28) + 14).reduced (0, 2));
+    r.removeFromRight (8);
+    int w = jmin (170, r.getWidth() / 6);
+    size.setBounds (r.removeFromRight (w)); sizeLabel.setBounds (r.removeFromRight (56));
+    speed.setBounds (r.removeFromRight (w)); speedLabel.setBounds (r.removeFromRight (36));
+    chipsRight = r.getRight() - 10;
+}
+
+std::vector<std::pair<int, Rectangle<int>>> FxBar::layout() const
+{
+    std::vector<std::pair<int, Rectangle<int>>> out;
+    int x = 78;
+    for (int i = 0; i < (int) show.effects.size(); ++i)
+    {
+        int w = jlimit (64, 170, GlyphArrangement::getStringWidthInt (ui::font (12.5f, true), show.effects[(size_t) i].name) + 34);
+        if (x + w + 38 > chipsRight) break;
+        out.push_back ({ i, { x, 0, w, getHeight() } });
+        x += w + 4;
+    }
+    out.push_back ({ -2, { x, 0, 92, getHeight() } });
+    return out;
+}
+
+void FxBar::paint (Graphics& g)
+{
+    g.setColour (ui::dim);
+    g.setFont (ui::font (10.5f, true));
+    g.drawText ("EFECTOS", Rectangle<int> (0, 0, 74, getHeight()), Justification::centredLeft);
+    for (auto& [id, r] : layout())
+    {
+        auto f = r.toFloat().reduced (0.5f);
+        if (id == -2)
+        {
+            g.setColour (ui::edge);
+            g.drawRoundedRectangle (f, 6, 1);
+            g.setColour (ui::lime);
+            g.setFont (ui::font (12.5f));
+            g.drawText (u8 ("＋ Efecto"), r, Justification::centred);
+            continue;
+        }
+        auto& e = show.effects[(size_t) id];
+        bool on = show.effectOn (id);
+        auto c = e.palette.isEmpty() ? ui::lime : Colour (0xff000000 | parseHex (e.palette[0]));
+        g.setColour (on ? c.withAlpha (0.3f) : Colour (0xff202227));
+        g.fillRoundedRectangle (f, 6);
+        g.setColour (on ? ui::lime : ui::edge);
+        g.drawRoundedRectangle (f, 6, on ? 1.8f : 1.0f);
+        g.setColour (c);
+        g.fillEllipse (Rectangle<float> (f.getX() + 9, f.getCentreY() - 4, 8, 8));
+        g.setColour (on ? Colours::white : ui::text);
+        g.setFont (ui::font (12.5f, on));
+        g.drawText (e.name, r.withTrimmedLeft (22).withTrimmedRight (8), Justification::centredLeft, true);
+    }
+}
+
+void FxBar::mouseDown (const MouseEvent& e)
+{
+    for (auto& [id, r] : layout())
+        if (r.contains (e.getPosition()))
+        {
+            if (id == -2) { if (onAdd) onAdd(); return; }
+            if (e.mods.isPopupMenu()) { if (onMenu) onMenu (id); return; }
+            if (onToggle) onToggle (id);
             return;
         }
 }
@@ -498,6 +602,13 @@ MainComponent::MainComponent()
               });
     };
     for (auto* b : { &bStep, &bOn, &bOff }) addAndMakeVisible (b);
+    addAndMakeVisible (fxBar);
+    fxBar.onToggle = [this] (int i) { show.toggleEffect (i); fxBar.repaint(); };
+    fxBar.onMenu = [this] (int i) { effectMenu (i); };
+    fxBar.onAdd = [this] { effectDialog (-1); };
+    fxBar.onRelease = [this] { show.releaseAll(); refreshDeck(); log (u8 ("Capas y efectos soltados")); };
+    fxBar.speed.onValueChange = [this] { const ScopedLock sl (show.lock); show.fxSpeed = fxBar.speed.getValue(); };
+    fxBar.size.onValueChange = [this] { const ScopedLock sl (show.lock); show.fxSize = fxBar.size.getValue(); };
     bStep.setTooltip (u8 ("Agrega lo que se ve ahora como un paso más de la última escena que tocaste (para armar secuencias)"));
     bStep.onClick = [this] { addStep(); };
     bOn.onClick = [this] { intensity.setValue (255, sendNotificationSync); };
@@ -523,7 +634,7 @@ MainComponent::MainComponent()
     };
     bWizard.onClick = [this] { wizardDialog(); };
     stageComps = { &listCap, &inspectorCap, &deckCap, &title, &song, &hint, &hex, &intensityLabel, &bAll, &bNone, &bRemove, &fixtures,
-                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView, &pageTabs, &bStep, &bOn, &bOff };
+                   &bTap, &bpm, &stage, &wheel, &intensity, &channelView, &bRecord, &bListen, &bExport, &bLearn, &bRoutes, &bDelete, &deckView, &pageTabs, &bStep, &bOn, &bOff, &fxBar };
     deskPage.onRecord = [this] { recordDesk(); };
     showPage.onChange = [this] { dirty = true; };
     showPage.onPlay = [this] (int i) { playShow (i); };
@@ -608,7 +719,7 @@ MainComponent::MainComponent()
         log (u8 ("Salidas DMX apagadas · activalas en Entradas/Salidas"));
     else
         for (auto& d : findUsbInterfaces())
-            if (d.key.startsWith ("ftdi:"))
+            if (looksDmx (d.key))
             {
                 log (u8 ("Interfaz detectada: ") + d.label + u8 (" · Entradas/Salidas > Aplicar salidas"));
                 break;
@@ -740,7 +851,7 @@ void MainComponent::resized()
     if (page != 0) return;
 
     r.reduce (10, 8);
-    auto deckArea = r.removeFromBottom (jlimit (200, 290, r.getHeight() * 2 / 5));
+    auto deckArea = r.removeFromBottom (jlimit (230, 320, r.getHeight() * 9 / 20));
     r.removeFromBottom (10);
     auto deckRow = deckArea.removeFromTop (34);
     deckCap.setBounds (deckRow.removeFromLeft (150));
@@ -749,6 +860,7 @@ void MainComponent::resized()
         b->setBounds (deckRow.removeFromRight (b->getBestWidthForHeight (30) + 16).reduced (0, 2));
         deckRow.removeFromRight (6);
     }
+    fxBar.setBounds (deckArea.removeFromTop (34).withTrimmedTop (4));
     pageTabs.setBounds (deckArea.removeFromTop (34).withTrimmedTop (4));
     deckView.setBounds (deckArea.withTrimmedTop (4));
 
@@ -875,7 +987,9 @@ void MainComponent::timerCallback()
     if (page == 0)
     {
         stage.repaint();
-        if (show.active != lastActive || show.cues.size() != lastCueCount) refreshDeck();
+        int liveSig;
+        { const ScopedLock sl (show.lock); liveSig = (int) (show.layers.size() * 1000 + show.fxRuns.size()); }
+        if (show.active != lastActive || show.cues.size() != lastCueCount || liveSig != lastLive) { lastLive = liveSig; refreshDeck(); fxBar.repaint(); }
         std::set<int> used;
         for (auto& f : show.rig) used.insert (f.u);
         song.setText (String ((int) show.rig.size()) + u8 (" FX  ·  ") + String ((int) used.size()) + " U", dontSendNotification);
@@ -995,6 +1109,8 @@ void MainComponent::fire (const Target& t)
     else if (t.action == "bo") toggleBlackout();
     else if (t.action == "stop") bStop.triggerClick();
     else if (t.action == "tap") tap();
+    else if (t.action == "release") { show.releaseAll(); refreshDeck(); }
+    else if (t.action.startsWith ("fx:")) { show.toggleEffect (t.action.substring (3).getIntValue()); refreshDeck(); }
     else if (t.action.startsWith ("show:"))
     {
         int i = t.action.substring (5).getIntValue();
@@ -1414,6 +1530,100 @@ void MainComponent::timingDialog (int i)
           });
 }
 
+void MainComponent::layerDialog (int i)
+{
+    if (i < 0 || i >= (int) show.cues.size()) return;
+    auto& q = show.cues[(size_t) i];
+    form (u8 ("Capa «") + q.name + u8 ("»"),
+          u8 ("Prioridad: si dos capas usan la misma luz, se ve la de número mayor (0 a 9).\nFundidos: cuánto tarda la capa en aparecer y en irse."),
+          { { "prio", "Prioridad", String (q.priority), { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" } },
+            { "in", "Fundido de entrada (s)", String (q.fadeIn / 1000.0, 1), {} },
+            { "out", "Fundido de salida (s)", String (q.fadeOut / 1000.0, 1), {} } },
+          { "Guardar", "Cancelar" },
+          [this, i] (int r, const Values& v) {
+              double a, b;
+              if (r != 1) return;
+              if (! parseNum (v.at ("in"), a, 0, 60) || ! parseNum (v.at ("out"), b, 0, 60))
+                  return info ("Capa", u8 ("Fundidos de 0 a 60 segundos."));
+              show.setLayerOptions (i, v.at ("prio").getIntValue(), a * 1000, b * 1000);
+              edited();
+          });
+}
+
+void MainComponent::effectDialog (int i)
+{
+    bool editing = i >= 0 && i < (int) show.effects.size();
+    if (! editing && show.sel.empty() && show.rig.empty()) return info ("Efecto", u8 ("Primero agregá luminarias."));
+    Effect e;
+    if (editing) e = show.effects[(size_t) i];
+    else e.name = "Efecto " + String ((int) show.effects.size() + 1);
+    StringArray pals { u8 ("— (arcoíris)") };
+    for (auto& [n, c] : palettes()) pals.add (n);
+    String pal = pals[0];
+    for (auto& [n, c] : palettes()) if (c == e.palette) pal = n;
+    StringArray speeds { "1/4", "1/2", "1", "2", "4", "8", "16" };
+    auto beatsText = e.beats == 0.25 ? String ("1/4") : e.beats == 0.5 ? String ("1/2") : String ((int) e.beats);
+    int lights = editing ? (int) e.fixtures.size() : (show.sel.empty() ? (int) show.rig.size() : (int) show.sel.size());
+    form (editing ? u8 ("Editar efecto") : u8 ("Nuevo efecto"),
+          u8 ("Pulso, Persecución y Estrobo mueven la intensidad de lo que ya está encendido. Arcoíris y Colores cambian el color.\n"
+              "Desfase: 0 % = todas las luces juntas, 100 % = repartidas en ola.\nLuces: ")
+              + (editing ? String (lights) + u8 (" (para cambiarlas, seleccioná otras y usá el menú del efecto)")
+                         : String (lights) + (show.sel.empty() ? u8 (" (todas; seleccioná algunas antes para limitarlo)") : u8 (" seleccionadas"))),
+          { { "name", "Nombre", e.name, {} },
+            { "kind", "Tipo", e.kind, effectKinds() },
+            { "pal", "Colores", pal, pals },
+            { "beats", u8 ("Pulsos por ciclo"), beatsText, speeds },
+            { "size", u8 ("Tamaño (%)"), String (roundToInt (e.size)), {} },
+            { "spread", "Desfase (%)", String (roundToInt (e.spread)), {} } },
+          { editing ? "Guardar" : "Crear y encender", "Cancelar" },
+          [this, i, editing, e] (int r, const Values& v) mutable {
+              double size, spread;
+              if (r != 1) return;
+              if (! parseNum (v.at ("size"), size, 0, 100) || ! parseNum (v.at ("spread"), spread, 0, 100))
+                  return info ("Efecto", u8 ("Tamaño y desfase de 0 a 100 %."));
+              bool defaultName = v.at ("name").trim().isEmpty() || (! editing && v.at ("name").trim() == e.name);
+              e.kind = v.at ("kind");
+              e.name = defaultName ? e.kind : v.at ("name").trim();
+              auto it = palettes().find (v.at ("pal"));
+              e.palette = it != palettes().end() ? it->second : StringArray();
+              auto b = v.at ("beats");
+              e.beats = b == "1/4" ? 0.25 : b == "1/2" ? 0.5 : jmax (0.25, b.getDoubleValue());
+              e.size = size; e.spread = spread;
+              if (editing) { show.updateEffect (i, e); log (u8 ("Efecto actualizado")); }
+              else
+              {
+                  if (show.sel.empty()) for (int k = 0; k < (int) show.rig.size(); ++k) e.fixtures.push_back (k);
+                  else e.fixtures.assign (show.sel.begin(), show.sel.end());
+                  show.addEffect (e);
+                  show.toggleEffect ((int) show.effects.size() - 1);
+                  log (u8 ("Efecto «") + e.name + u8 ("» encendido · tocalo otra vez para apagarlo"));
+              }
+              fxBar.repaint(); edited();
+          });
+}
+
+void MainComponent::effectMenu (int i)
+{
+    if (i < 0 || i >= (int) show.effects.size()) return;
+    PopupMenu m;
+    m.addSectionHeader (show.effects[(size_t) i].name);
+    m.addItem (1, u8 ("Editar…"));
+    m.addItem (2, u8 ("Usar las luces seleccionadas"), ! show.sel.empty());
+    m.addItem (3, "Duplicar");
+    m.addSeparator();
+    m.addItem (4, "Eliminar");
+    m.showMenuAsync (PopupMenu::Options(), [this, i] (int r) {
+        if (i >= (int) show.effects.size()) return;
+        if (r == 1) return effectDialog (i);
+        auto e = show.effects[(size_t) i];
+        if (r == 2) { e.fixtures.assign (show.sel.begin(), show.sel.end()); show.updateEffect (i, e); log (u8 ("El efecto usa ") + String ((int) e.fixtures.size()) + " luces"); }
+        else if (r == 3) { e.name << " 2"; show.addEffect (e); }
+        else if (r == 4) return confirm ("Eliminar efecto", u8 ("¿Eliminar «") + e.name + u8 ("»?"), "Eliminar", [this, i] { show.deleteEffect (i); fxBar.repaint(); edited(); });
+        else return;
+        fxBar.repaint(); edited();
+    });
+}
+
 void MainComponent::addStep()
 {
     if (stepTarget < 0 || stepTarget >= (int) show.cues.size())
@@ -1449,6 +1659,10 @@ void MainComponent::cueMenu (int i)
     m.addItem (7, u8 ("Agregar paso con lo que se ve ahora"), ! show.cues[(size_t) i].timed());
     m.addItem (8, u8 ("Quitar último paso"), show.cues[(size_t) i].frames.size() > 1 && ! show.cues[(size_t) i].timed());
     m.addItem (9, u8 ("Tiempos (velocidad y fundido)…"));
+    m.addSeparator();
+    m.addItem (10, u8 ("Usar como capa (encima de la escena principal)"), true, show.cues[(size_t) i].layer);
+    m.addItem (11, u8 ("Capa: solo las luces seleccionadas"), show.cues[(size_t) i].layer && ! show.sel.empty());
+    m.addItem (12, u8 ("Capa: prioridad y fundidos…"), show.cues[(size_t) i].layer);
     PopupMenu pagesMenu;
     for (int p = 0; p < show.pages.size(); ++p) pagesMenu.addItem (200 + p, show.pages[p], true, show.cues[(size_t) i].page == p);
     m.addSubMenu (u8 ("Mover a página"), pagesMenu);
@@ -1466,6 +1680,22 @@ void MainComponent::cueMenu (int i)
         else if (r == 7) { show.addStep (i); stepTarget = i; log (u8 ("Paso agregado a «") + show.cues[(size_t) i].name + u8 ("»")); }
         else if (r == 8) show.removeLastStep (i);
         else if (r == 9) return timingDialog (i);
+        else if (r == 10)
+        {
+            bool layer = ! show.cues[(size_t) i].layer;
+            show.setLayer (i, layer, {});
+            if (layer)
+                info (u8 ("Escena como capa"), u8 ("«") + show.cues[(size_t) i].name
+                      + u8 ("» ahora se enciende y apaga ENCIMA de la escena principal, sin reemplazarla. Solo toca las luces que tiene encendidas "
+                            "(o elegí luces y usá «Capa: solo las luces seleccionadas»).\n\nPodés tener varias capas a la vez; si dos usan la misma luz, gana la de mayor prioridad."));
+        }
+        else if (r == 11)
+        {
+            std::vector<int> m (show.sel.begin(), show.sel.end());
+            show.setLayer (i, true, m);
+            log (u8 ("La capa «") + show.cues[(size_t) i].name + u8 ("» usa ") + String ((int) m.size()) + " luces");
+        }
+        else if (r == 12) return layerDialog (i);
         else if (r >= 200 && r < 200 + show.pages.size()) show.setCuePage (i, r - 200);
         else if (r == 4) show.moveCue (i, i - 1);
         else if (r == 5) show.moveCue (i, i + 1);
@@ -1563,6 +1793,12 @@ static String targetName (const Show& show, const std::vector<QlcWidget>& widget
     if (t.action == "bo") return "Blackout";
     if (t.action == "stop") return "STOP";
     if (t.action == "tap") return "Tap";
+    if (t.action == "release") return u8 ("Soltar capas y efectos");
+    if (t.action.startsWith ("fx:"))
+    {
+        int i = t.action.substring (3).getIntValue();
+        return u8 ("Efecto · ") + (i < (int) show.effects.size() ? show.effects[(size_t) i].name : String (i + 1));
+    }
     if (t.action.startsWith ("show:"))
     {
         int i = t.action.substring (5).getIntValue();
@@ -1576,7 +1812,8 @@ void MainComponent::learnDialog()
 {
     auto targets = std::make_shared<std::vector<Target>>();
     for (int i = 0; i < (int) show.cues.size(); ++i) targets->push_back ({ i, {} });
-    for (auto a : { "master", "bo", "stop", "tap" }) targets->push_back ({ -1, a });
+    for (auto a : { "master", "bo", "stop", "tap", "release" }) targets->push_back ({ -1, a });
+    for (int i = 0; i < (int) show.effects.size(); ++i) targets->push_back ({ -1, "fx:" + String (i) });
     for (int i = 0; i < (int) show.shows.size(); ++i) targets->push_back ({ -1, "show:" + String (i) });
     for (auto& w : widgets) targets->push_back ({ -1, w.key });
     StringArray names;

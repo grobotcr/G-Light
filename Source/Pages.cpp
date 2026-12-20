@@ -738,7 +738,7 @@ void IOPage::buildRows (int n, const Routing& routing)
         bool anyUsb = std::any_of (routing.begin(), routing.end(), [] (auto& x) { return x.mode == Out::usb || x.mode == Out::opendmx; });
         if (u == 0 && ! anyUsb && cfg.mode == Out::off)
             for (int k = 0; k < (int) usbFound.size(); ++k)
-                if (usbFound[(size_t) k].key.startsWith ("ftdi:"))
+                if (looksDmx (usbFound[(size_t) k].key))
                 {
                     r->mode.setSelectedItemIndex (usbFound[(size_t) k].pro ? 3 : 4, dontSendNotification);
                     r->port.setSelectedItemIndex (k, dontSendNotification);
@@ -757,7 +757,7 @@ void IOPage::buildRows (int n, const Routing& routing)
         r->port.onChange = [r] {
             int k = r->port.getSelectedItemIndex();
             int m = r->mode.getSelectedItemIndex();
-            if (k >= 0 && k < r->keys.size() && r->keys[k].startsWith ("ftdi:") && (m == 3 || m == 4))
+            if (k >= 0 && k < r->keys.size() && looksDmx (r->keys[k]) && (m == 3 || m == 4))
                 r->mode.setSelectedItemIndex (r->pro[(size_t) k] ? 3 : 4, dontSendNotification);
         };
         for (auto* c : std::initializer_list<Component*> { &r->name, &r->fixtures, &r->status, &r->mode, &r->port, &r->ip, &r->net, &r->input })
