@@ -125,6 +125,7 @@ public:
     std::function<void()> onChange, onSong, onStop;
     std::function<void (int)> onPlay;
     std::function<void (int, int)> onBlockMenu;   // show, bloque
+    std::function<void (int)> onAudioChanged;     // se silenció, activó o quitó la canción
     std::function<const std::vector<float>* (const juce::String&)> peaksFor;
 private:
     void selectionChanged();
@@ -136,7 +137,7 @@ private:
     juce::Viewport view;
     juce::ComboBox shows, cueSel;
     juce::TextButton bNew { "Nuevo show" }, bRename { "Renombrar" }, bDelete { "Eliminar show" }, bPlay { juce::String::fromUTF8 ("▶ Reproducir") },
-        bLoop { "Bucle" }, bSong { juce::String::fromUTF8 ("♪ Show desde canción") }, bAdd { juce::String::fromUTF8 ("＋ Añadir al final") }, bRemove { "Quitar bloque" }, bZoomIn { "+" }, bZoomOut { "-" };
+        bLoop { "Bucle" }, bSong { juce::String::fromUTF8 ("♪ Show desde canción") }, bAdd { juce::String::fromUTF8 ("＋ Añadir al final") }, bRemove { "Quitar bloque" }, bZoomIn { "+" }, bZoomOut { "-" }, bAudio;
     juce::Label time, blockLabel, help;
     juce::TextEditor duration;
     size_t lastShows = 999, lastCues = 999;

@@ -636,6 +636,37 @@ ShowPage::ShowPage (Show& s) : show (s), timeline (s)
         if (on) { if (onStop) onStop(); else show.stopShow(); }
         else { if (onPlay) onPlay (timeline.index); else show.play (timeline.index); }
     };
+    addChildComponent (bAudio);
+    bAudio.setTooltip (String::fromUTF8 ("Elegí si el show suena con la canción o solo hace las luces"));
+    bAudio.onClick = [this] {
+        Timeline* tl = current();
+        if (tl == nullptr || tl->audio.isEmpty()) return;
+        PopupMenu m;
+        m.addSectionHeader (File (tl->audio).getFileName());
+        m.addItem (1, String::fromUTF8 ("Con la canción"), true, ! tl->muted);
+        m.addItem (2, String::fromUTF8 ("Solo luces (silenciar la canción)"), true, tl->muted);
+        m.addSeparator();
+        m.addItem (3, String::fromUTF8 ("Quitar la canción de este show"));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&bAudio), [this] (int r) {
+            int idx = shows.getSelectedItemIndex();
+            if (r == 1 || r == 2)
+            {
+                { const ScopedLock sl (show.lock); if (auto* t = current()) t->muted = r == 2; }
+                selectionChanged();
+                if (onAudioChanged) onAudioChanged (idx);
+                if (onChange) onChange();
+            }
+            else if (r == 3)
+                confirm (String::fromUTF8 ("Quitar canción"),
+                         String::fromUTF8 ("El show queda solo con las luces, con los mismos tiempos. El archivo de audio no se borra de tu computadora."),
+                         "Quitar", [this, idx] {
+                             { const ScopedLock sl (show.lock); if (auto* t = current()) { t->audio.clear(); t->muted = false; } }
+                             selectionChanged(); timeline.repaint();
+                             if (onAudioChanged) onAudioChanged (idx);
+                             if (onChange) onChange();
+                         });
+        });
+    };
     bLoop.onClick = [this] {
         { const ScopedLock sl (show.lock); if (auto* t = current()) t->loop = bLoop.getToggleState(); }
         if (onChange) onChange();
@@ -724,6 +755,13 @@ void ShowPage::selectionChanged()
         const ScopedLock sl (show.lock);
         auto* tl = current();
         bLoop.setToggleState (tl != nullptr && tl->loop, dontSendNotification);
+        bool hasAudio = tl != nullptr && tl->audio.isNotEmpty();
+        bAudio.setVisible (hasAudio);
+        if (hasAudio)
+        {
+            bAudio.setButtonText (tl->muted ? String::fromUTF8 ("Solo luces  ▾") : String::fromUTF8 ("♪ Con canción  ▾"));
+            bAudio.setColour (TextButton::textColourOffId, tl->muted ? ui::amber : ui::lime);
+        }
         if (tl != nullptr && timeline.selected >= 0 && timeline.selected < (int) tl->blocks.size())
         {
             auto& b = tl->blocks[(size_t) timeline.selected];
@@ -769,6 +807,8 @@ void ShowPage::resized()
     bLoop.setBounds (top.removeFromLeft (70));
     top.removeFromLeft (12);
     bSong.setBounds (top.removeFromLeft (190));
+    top.removeFromLeft (6);
+    bAudio.setBounds (top.removeFromLeft (150));
     time.setBounds (top);
     r.removeFromTop (10);
     auto row = r.removeFromTop (32);

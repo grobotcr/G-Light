@@ -107,6 +107,7 @@ struct Timeline
     bool loop = false;
     juce::String audio;                // canción asociada (ruta del archivo)
     double bpm = 0;                    // tempo del show (0 = el global)
+    bool muted = false;                // reproducir solo las luces, sin la canción
     std::vector<std::pair<double, double>> curve;   // intensidad general (ms, %) ordenada por tiempo
     double curveAt (double ms) const;
     double length() const { double e = 0; for (auto& b : blocks) e = juce::jmax (e, b.end()); return e; }

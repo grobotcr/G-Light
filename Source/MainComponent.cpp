@@ -789,6 +789,23 @@ MainComponent::MainComponent()
         refreshDeck();
     };
     showPage.onBlockMenu = [this] (int si, int b) { blockMenu (si, b); };
+    showPage.onAudioChanged = [this] (int si) {
+        // Si el show está sonando, aplicar ya: silenciar o retomar la canción donde va
+        int playing; double pos = 0; String audio; bool muted = true;
+        {
+            const ScopedLock sl (show.lock);
+            playing = show.playing;
+            if (playing >= 0 && playing == si && si < (int) show.shows.size())
+            {
+                pos = (Show::clockMs() - show.showStart) / 1000.0;
+                audio = show.shows[(size_t) si].audio; muted = show.shows[(size_t) si].muted;
+            }
+        }
+        if (playing != si) { refreshDeck(); return; }
+        if (muted || audio.isEmpty()) transport.stop();
+        else if (loadAudio (audio)) { transport.setPosition (jmax (0.0, pos)); transport.start(); }
+        refreshDeck();
+    };
     mixerPage.onSong = [this] { songToShow(); };
     bDelete.onClick = [this] { deleteScene(); };
     bBlack.onClick = [this] { toggleBlackout(); };
@@ -1087,7 +1104,8 @@ void MainComponent::refreshDeck()
     {
         bool on;
         { const ScopedLock sl (show.lock); on = show.playing == si; }
-        bPageShow.setButtonText (on ? u8 ("■ Detener show") : u8 ("▶ Show completo") + (show.shows[(size_t) si].audio.isNotEmpty() ? u8 (" con audio") : String()));
+        auto& st = show.shows[(size_t) si];
+        bPageShow.setButtonText (on ? u8 ("■ Detener show") : u8 ("▶ Show completo") + (st.audio.isNotEmpty() && ! st.muted ? u8 (" con canción") : u8 (" (solo luces)")));
         bPageShow.setTooltip (u8 ("Reproduce el show «") + show.shows[(size_t) si].name + u8 ("» de esta página. Se puede asignar a MIDI en «MIDI, teclas y OSC»."));
     }
     bPageShow.setVisible (si >= 0 && page == 0);
@@ -1380,7 +1398,9 @@ void MainComponent::timerCallback()
     {
         bool showOn;
         { const ScopedLock sl (show.lock); showOn = show.playing >= 0; }
-        if (! showOn) transport.stop();
+        bool muted = false;
+        { const ScopedLock sl (show.lock); if (showOn && show.playing < (int) show.shows.size()) muted = show.shows[(size_t) show.playing].muted; }
+        if (! showOn || muted) transport.stop();
         else
         {
             // El audio manda: el show sigue la posición real de la canción
@@ -1810,7 +1830,11 @@ bool MainComponent::loadAudio (const String& path)
 void MainComponent::playShow (int i)
 {
     String audio;
-    { const ScopedLock sl (show.lock); if (i < 0 || i >= (int) show.shows.size()) return; audio = show.shows[(size_t) i].audio; }
+    {
+        const ScopedLock sl (show.lock);
+        if (i < 0 || i >= (int) show.shows.size()) return;
+        if (! show.shows[(size_t) i].muted) audio = show.shows[(size_t) i].audio;
+    }
     if (audio.isNotEmpty() && loadAudio (audio))
     {
         transport.setPosition (0);

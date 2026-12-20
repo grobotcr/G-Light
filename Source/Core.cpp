@@ -557,6 +557,7 @@ var toJson (const Project& p)
             blocks.add (var (x));
         }
         o->setProperty ("blocks", blocks);
+        if (tl.muted) o->setProperty ("muted", true);
         if (! tl.curve.empty())
         {
             juce::Array<var> c;
@@ -708,6 +709,7 @@ Project fromJson (const var& d)
                     bl.track = juce::jlimit (0, 3, (int) num (x["track"], 0));
                     tl.blocks.push_back (bl);
                 }
+            tl.muted = (bool) v["muted"];
             if (auto* c = v["curve"].getArray())
                 for (auto& pt : *c)
                     if (auto* a = pt.getArray(); a != nullptr && a->size() == 2)
